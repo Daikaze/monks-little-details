@@ -14,15 +14,15 @@
             {{#each effects as |effect i|}}
             <li class="effect" data-index="{{i}}" data-effect-id="{{effect.id}}">
                 <div class="code">
-                    <input type="text" readonly name="{{concat "effects." effect.id ".id"}}" value="{{effect.id}}" />
+                    <input type="text" readonly name="{{concat "effects." i ".id"}}" value="{{effect.id}}" />
                 </div>
 
                 <div class="code">
-                    <input type="text" name="{{concat "effects." effect.id ".name"}}" value="{{effect.name}}" data-action="updateEffect"/>
+                    <input type="text" name="{{concat "effects." i ".name"}}" value="{{effect.name}}" data-action="updateEffect"/>
                 </div>
 
                 <div class="filename">
-                    <file-picker data-type="imagevideo" name="{{concat "effects." effect.id ".img"}}" value="{{effect.img}}" data-action="updateEffect" />
+                    <file-picker type="imagevideo" name="{{concat "effects." i ".img"}}" value="{{effect.img}}" data-action="updateEffect" />
                 </div>
 
                 <div class="controls">
@@ -41,3 +41,4 @@
         </button>
     </footer>
 </div>
+

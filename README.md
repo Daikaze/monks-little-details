@@ -2,7 +2,11 @@
 A bunch of quality of life improvements to make your games run smoother.
 
 ## Installation
-Simply use the install module screen within the FoundryVTT setup
+This fork targets Foundry VTT v14. To install or update the Daikaze maintenance build, paste this manifest URL into **Install Module**:
+
+`https://raw.githubusercontent.com/Daikaze/monks-little-details/main/module.json`
+
+The module ID is unchanged. Back up your world before updating; test status and compendium features before using them in a live session. Automated regression checks use simulated Foundry APIs and do not replace testing inside Foundry with your system and modules.
 
 ## Usage & Current Features
 
@@ -148,3 +152,4 @@ Not necessary but definitely appreciated.
 This Foundry VTT module, writen by Ironmonk, is licensed under [GNU GPLv3.0](https://www.gnu.org/licenses/gpl-3.0.en.html), supplemented by [Commons Clause](https://commonsclause.com/).
 
 This work is licensed under Foundry Virtual Tabletop <a href="https://foundryvtt.com/article/license/">EULA - Limited License Agreement for module development from May 29, 2020.</a>
+

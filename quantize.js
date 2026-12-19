@@ -169,7 +169,6 @@ export var MMCQ = (function () {
                 if (ntot) {
                     vbox._avg = [~~(rsum / ntot), ~~(gsum / ntot), ~~(bsum / ntot)];
                 } else {
-                    console.log('empty box');
                     vbox._avg = [
                         ~~(mult * (vbox.r1 + vbox.r2 + 1) / 2),
                         ~~(mult * (vbox.g1 + vbox.g2 + 1) / 2),
@@ -228,7 +227,7 @@ export var MMCQ = (function () {
                 d2 = Math.sqrt(
                     Math.pow(color[0] - vboxes.peek(i).color[0], 2) +
                     Math.pow(color[1] - vboxes.peek(i).color[1], 2) +
-                    Math.pow(color[1] - vboxes.peek(i).color[1], 2)
+                    Math.pow(color[2] - vboxes.peek(i).color[2], 2)
                 );
                 if (d2 < d1 || d1 === undefined) {
                     d1 = d2;
@@ -282,11 +281,11 @@ export var MMCQ = (function () {
             gval = pixel[1] >> rshift;
             bval = pixel[2] >> rshift;
             if (rval < rmin) rmin = rval;
-            else if (rval > rmax) rmax = rval;
+            if (rval > rmax) rmax = rval;
             if (gval < gmin) gmin = gval;
-            else if (gval > gmax) gmax = gval;
+            if (gval > gmax) gmax = gval;
             if (bval < bmin) bmin = bval;
-            else if (bval > bmax) bmax = bval;
+            if (bval > bmax) bmax = bval;
         });
         return new VBox(rmin, rmax, gmin, gmax, bmin, bmax, histo);
     }
@@ -369,7 +368,6 @@ export var MMCQ = (function () {
                     // set dimensions
                     vbox1[dim2] = d2;
                     vbox2[dim1] = vbox1[dim2] + 1;
-                    console.log('vbox counts:', vbox.count(), vbox1.count(), vbox2.count());
                     return [vbox1, vbox2];
                 }
             }
@@ -397,7 +395,13 @@ export var MMCQ = (function () {
         var nColors = 0;
         histo.forEach(function () { nColors++ });
         if (nColors <= maxcolors) {
-            // XXX: generate the new colors from the histo and return
+            var direct = new CMap();
+            histo.forEach(function (count, index) {
+                if (!count) return;
+                var r = index >> (2 * sigbits), g = (index >> sigbits) & 31, b = index & 31;
+                direct.push(new VBox(r, r, g, g, b, b, histo));
+            });
+            return direct;
         }
 
         // get the beginning vbox from the colors

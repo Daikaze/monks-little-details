@@ -195,7 +195,6 @@ export const registerSettings = function () {
 		hint: i18n("MonksLittleDetails.scene-palette.hint"),
 		scope: "world",
 		config: true,
-		config: true,
 		default: true,
 		type: Boolean,
 	});
@@ -324,5 +323,9 @@ export const registerSettings = function () {
 			{ "id": "turned", "name": "MonksLittleDetails.StatusTurned", "img": "modules/monks-little-details/icons/turned.svg" },
 		] : [],
 		type: Array,
+		onChange: (value) => {
+			if (game.ready) MonksLittleDetails.syncAdditionalEffects(value);
+		}
 	});
 };
+

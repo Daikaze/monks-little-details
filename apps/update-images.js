@@ -84,37 +84,48 @@ export class UpdateImages extends HandlebarsApplicationMixin(ApplicationV2) {
             this.autoscroll = false;
     }
 
-    static convert() {
-        const formData = new foundry.applications.ux.FormDataExtended(this.form);
-        const data = formData.object;
+    static async convert() {
+        if (this._converting) return;
+        this._converting = true;
+        try {
+            const formData = new foundry.applications.ux.FormDataExtended(this.form);
+            const data = formData.object;
 
-        $('.conversion-results', this.element).empty();
-        this.changeTab("results", "sheet", { navElement: $(".tabs", this.element) });
+            $('.conversion-results', this.element).empty();
+            this.changeTab("results", "sheet", { navElement: $(".tabs", this.element)[0] });
 
-        let pack = game.packs.get(data.compendium);
+            let pack = game.packs.get(data.compendium);
 
-        game.user.setFlag("monks-little-details", "compendium", data.compendium);
+            if (!pack || pack.documentName !== "Actor") {
+                ui.notifications.warn("Select an Actor compendium.");
+                return;
+            }
+            await game.user.setFlag("monks-little-details", "compendium", data.compendium);
 
-        let avatars = [];
-        for (let i = 1; i <= 3; i++) {
-            if (data[`avatar-folder.${i}`])
-                avatars.push(data[`avatar-folder.${i}`]);
-            game.user.setFlag("monks-little-details", `avatar${i}`, data[`avatar-folder.${i}`]);
+            let avatars = [];
+            for (let i = 1; i <= 3; i++) {
+                if (data[`avatar-folder.${i}`])
+                    avatars.push(data[`avatar-folder.${i}`]);
+                await game.user.setFlag("monks-little-details", `avatar${i}`, data[`avatar-folder.${i}`] ?? "");
+            }
+
+            let tokens = [];
+            for (let i = 1; i <= 3; i++) {
+                if (data[`token-folder.${i}`])
+                    tokens.push(data[`token-folder.${i}`]);
+                await game.user.setFlag("monks-little-details", `token${i}`, data[`token-folder.${i}`] ?? "");
+            }
+
+            await game.user.setFlag("monks-little-details", "sound-folder", data["sound-folder"] ?? "");
+
+            await this.fixImages(pack, avatars, tokens, data["sound-folder"], { strict: data["strict-name"], wildcard: data["wildcards"]});
+        } catch (err) {
+            error(err);
+            this.addText("Conversion failed: " + (err?.message ?? err), "error-update");
+            ui.notifications.error("Compendium image conversion failed. See the conversion log.");
+        } finally {
+            this._converting = false;
         }
-
-        let tokens = [];
-        for (let i = 1; i <= 3; i++) {
-            if (data[`token-folder.${i}`])
-                tokens.push(data[`token-folder.${i}`]);
-            game.user.setFlag("monks-little-details", `token{i}`, data[`token-folder.${i}`]);
-        }
-
-        if (data["sound-folder"])
-            game.user.setFlag("monks-little-details", "sound-folder", data["sound-folder"]);
-
-        this.fixImages(pack, avatars, tokens, data["sound-folder"], { strict: data["strict-name"], wildcard: data["wildcards"]});
-
-        log("Try converting", data);
     }
 
     async getFiles(filename, type) {
@@ -179,8 +190,9 @@ export class UpdateImages extends HandlebarsApplicationMixin(ApplicationV2) {
                     usename = `${root}{${names.join(",")}}.${extension}`;
             }
 
-            if (foundry.utils.getProperty(entry, prop) == usename) {
-                this.addText(`<span>Ignoring ${type}: ${entry.name}, image is the same</span>`, "ignoring-update");
+            if (foundry.utils.getProperty(entry, prop) == usename &&
+                (!prop.startsWith("prototypeToken") || !wildcard || entry.prototypeToken?.randomImg)) {
+                this.addText(`Ignoring ${type}: ${entry.name}, image is the same`, "ignoring-update");
                 return true;
             }
 
@@ -193,10 +205,10 @@ export class UpdateImages extends HandlebarsApplicationMixin(ApplicationV2) {
 
             //try {
             log('Fixing:', entry.name, usename);
-            this.addText(`<span>Fixing ${type}: ${entry.name}, ${usename}</span>`, "fixing-update");
+            this.addText(`Fixing ${type}: ${entry.name}, ${usename}`, "fixing-update");
             return update;
             //} catch {
-            //    this.addText(`<span>Error: ${entry.name}, ${usename}</span>`, "error-update");
+            //    this.addText(`Error: ${entry.name}, ${usename}`, "error-update");
             //}
             //return true;
         }
@@ -210,136 +222,140 @@ export class UpdateImages extends HandlebarsApplicationMixin(ApplicationV2) {
 
         if (pack) {
             const oldLock = pack.locked;
-            if (oldLock)
-                await pack.configure({ locked: false });
-
-            let updates = [];
-            this.addText(`Start conversion: ${pack.title}`);
-            await pack.getDocuments().then(async (entries) => {
-                for (var i = 0; i < entries.length; i++) {
-                    var entry = entries[i];
-                    let update = {};
-                    let names = [entry.name, entry.name.toLowerCase()];
-                    let altname = entry.name.replace(/-/g, '').replace(/'/g, '').replace(/\(.*\)/, '').replace(/\s/g, '');
-                    if (altname != entry.name) {
-                        names.push(altname);
-                        names.push(altname.toLowerCase());
-                    }
-                    if (entry.name.toLowerCase().startsWith("swarm")) {
-                        altname = entry.name.replace(/SwarmOf/g, 'Swarm').replace(/Swarm Of/g, 'Swarm').replace(/Swarm of/g, 'Swarm').replace(/Swarmof/g, 'Swarm').replace(/swarmof/, 'swarm');
-                        names.push(altname);
-                        names.push(altname.toLowerCase());
-                        altname = altname.replace(/-/g, '').replace(/'/g, '').replace(/\(.*\)/, '').replace(/\s/g, '');
-                        names.push(altname);
-                        names.push(altname.toLowerCase());
-                    }
-                    if (!options.strict) {
-                        for (let name of foundry.utils.duplicate(names)) {
-                            let flexname = name.replace('ancient', '').replace('adult', '').replace('young', '').replace('Ancient', '').replace('Adult', '').replace('Young', '');
-                            if (flexname != name)
-                                names.push(flexname);
-                        }
-                    }
-
-                    var mtype = entry.system.details.type?.value?.toLowerCase() || entry.system.traits?.traits?.value || ""; //|| entry.system.details.creatureType?.toLowerCase()
-                    mtype = (mtype instanceof Array ? mtype : [mtype]);
-                    if (entry.name.toLowerCase().startsWith("swarm"))
-                        mtype.push("swarm");
-                    for (let i = 0; i < mtype.length; i++) {
-                        if (mtype[i].indexOf(',') > 0) {
-                            let temp = mtype[i].split(',');
-                            mtype[i] = temp[0];
-                            for (let j = 1; j < temp.length; j++)
-                                mtype.push(temp[j]);
-                        }
-                        mtype[i] = mtype[i].replace(/\(.*\)/, '').replace(/\s/g, '');
-                    }
-
-                    mtype.unshift("");
-                    mtype = mtype.filter(onlyUnique);
-
-                    let found = false;
-                    foundAvatar:
-                    for (let avatar of avatars) {
-                        for (let name of names) {
-                            for (let type of mtype) {
-                                let imgname = `${name}.*`;
-                                let root = `${avatar}/${type != "" ? type + "/" : ""}`;
-                                let result = await this.fixEntry(entry, "img", root, imgname, "avatar", false);
-                                if (!!result) {
-                                    found = true;
-                                    if (result !== true) {
-                                        foundry.utils.mergeObject(update, result);
-                                    }
-                                    break foundAvatar;
-                                }
-                            }
-                        }
-                    }
-                    if (!found) {
-                        this.addText(`<span>Unable to find avatar: ${entry.name}</span>`, "cant-find-update");
-                    }
-
-                    found = false;
-                    foundToken:
-                    for (let token of tokens) {
-                        for (let name of names) {
-                            for (let type of mtype) {
-                                var imgname = `${name}${options.wildcard ? "*" : ".*"}`;
-                                let root = `${token}/${type != "" ? type + "/" : ""}`;
-                                let result = await this.fixEntry(entry, "prototypeToken.texture.src", root, imgname, "token", options.wildcard);
-                                if (!!result) {
-                                    found = true;
-                                    if (result !== true) {
-                                        foundry.utils.mergeObject(update, result);
-                                    }
-                                    break foundToken;
-                                }
-                            }
-                        }
-                    }
-                    if (!found) {
-                        this.addText(`<span>Unable to find token: ${entry.name}</span>`, "cant-find-update");
-                    }
-
-                    foundSound:
-                    for (let name of names) {
-                        for (let type of mtype) {
-                            var soundname = `${name}${options.wildcard ? "*" : ".*"}`;
-                            let root = `${sound}/${type != "" ? type + "/" : ""}`;
-                            let result = await this.fixEntry(entry, "flags.monks-little-details.sound-effect", root, soundname, "sound", options.wildcard);
-                            if (!!result) {
-                                if (result !== true) {
-                                    foundry.utils.mergeObject(update, result);
-                                }
-                                break foundSound;
-                            }
-                        }
-                    }
-
-                    if (!foundry.utils.isEmpty(update)) {
-                        update._id = entry._id;
-                        updates.push(update);
-                    }
-                }
-
-                if (updates.length) {
-                    this.addText(`Saving: ${pack.title}`);
-                    await CONFIG.Actor.documentClass.updateDocuments(updates, { pack: pack.metadata.id });
-                }
-
+            try {
                 if (oldLock)
-                    pack.configure({ locked: true });
-                log("Completed: " + pack.title);
-                this.addText(`Completed: ${pack.title}`);
-            });
+                    await pack.configure({ locked: false });
+
+                let updates = [];
+                this.addText(`Start conversion: ${pack.title}`);
+                await pack.getDocuments().then(async (entries) => {
+                    for (var i = 0; i < entries.length; i++) {
+                        var entry = entries[i];
+                        let update = {};
+                        let names = [entry.name, entry.name.toLowerCase()];
+                        let altname = entry.name.replace(/-/g, '').replace(/'/g, '').replace(/\(.*\)/, '').replace(/\s/g, '');
+                        if (altname != entry.name) {
+                            names.push(altname);
+                            names.push(altname.toLowerCase());
+                        }
+                        if (entry.name.toLowerCase().startsWith("swarm")) {
+                            altname = entry.name.replace(/SwarmOf/g, 'Swarm').replace(/Swarm Of/g, 'Swarm').replace(/Swarm of/g, 'Swarm').replace(/Swarmof/g, 'Swarm').replace(/swarmof/, 'swarm');
+                            names.push(altname);
+                            names.push(altname.toLowerCase());
+                            altname = altname.replace(/-/g, '').replace(/'/g, '').replace(/\(.*\)/, '').replace(/\s/g, '');
+                            names.push(altname);
+                            names.push(altname.toLowerCase());
+                        }
+                        if (!options.strict) {
+                            for (let name of foundry.utils.duplicate(names)) {
+                                let flexname = name.replace('ancient', '').replace('adult', '').replace('young', '').replace('Ancient', '').replace('Adult', '').replace('Young', '');
+                                if (flexname != name)
+                                    names.push(flexname);
+                            }
+                        }
+
+                        var mtype = entry.system?.details?.type?.value?.toLowerCase?.() || entry.system?.traits?.traits?.value || ""; //|| entry.system.details.creatureType?.toLowerCase()
+                        mtype = (mtype instanceof Array ? [...mtype] : [mtype]);
+                        if (entry.name.toLowerCase().startsWith("swarm"))
+                            mtype.push("swarm");
+                        for (let i = 0; i < mtype.length; i++) {
+                            mtype[i] = String(mtype[i] ?? "");
+                            if (mtype[i].indexOf(',') > 0) {
+                                let temp = mtype[i].split(',');
+                                mtype[i] = temp[0];
+                                for (let j = 1; j < temp.length; j++)
+                                    mtype.push(temp[j]);
+                            }
+                            mtype[i] = mtype[i].replace(/\(.*\)/, '').replace(/\s/g, '');
+                        }
+
+                        mtype.unshift("");
+                        mtype = mtype.filter(onlyUnique);
+
+                        let found = false;
+                        foundAvatar:
+                        for (let avatar of avatars) {
+                            for (let name of names) {
+                                for (let type of mtype) {
+                                    let imgname = `${name}.*`;
+                                    let root = `${avatar}/${type != "" ? type + "/" : ""}`;
+                                    let result = await this.fixEntry(entry, "img", root, imgname, "avatar", false);
+                                    if (!!result) {
+                                        found = true;
+                                        if (result !== true) {
+                                            foundry.utils.mergeObject(update, result);
+                                        }
+                                        break foundAvatar;
+                                    }
+                                }
+                            }
+                        }
+                        if (!found) {
+                            this.addText(`Unable to find avatar: ${entry.name}`, "cant-find-update");
+                        }
+
+                        found = false;
+                        foundToken:
+                        for (let token of tokens) {
+                            for (let name of names) {
+                                for (let type of mtype) {
+                                    var imgname = `${name}${options.wildcard ? "*" : ".*"}`;
+                                    let root = `${token}/${type != "" ? type + "/" : ""}`;
+                                    let result = await this.fixEntry(entry, "prototypeToken.texture.src", root, imgname, "token", options.wildcard);
+                                    if (!!result) {
+                                        found = true;
+                                        if (result !== true) {
+                                            foundry.utils.mergeObject(update, result);
+                                        }
+                                        break foundToken;
+                                    }
+                                }
+                            }
+                        }
+                        if (!found) {
+                            this.addText(`Unable to find token: ${entry.name}`, "cant-find-update");
+                        }
+
+                        foundSound:
+                        for (let name of (sound ? names : [])) {
+                            for (let type of mtype) {
+                                var soundname = `${name}${options.wildcard ? "*" : ".*"}`;
+                                let root = `${sound}/${type != "" ? type + "/" : ""}`;
+                                let result = await this.fixEntry(entry, "flags.monks-little-details.sound-effect", root, soundname, "sound", options.wildcard);
+                                if (!!result) {
+                                    if (result !== true) {
+                                        foundry.utils.mergeObject(update, result);
+                                    }
+                                    break foundSound;
+                                }
+                            }
+                        }
+
+                        if (!foundry.utils.isEmpty(update)) {
+                            update._id = entry._id;
+                            updates.push(update);
+                        }
+                    }
+
+                    if (updates.length) {
+                        this.addText(`Saving: ${pack.title}`);
+                        await CONFIG.Actor.documentClass.updateDocuments(updates, { pack: pack.metadata.id });
+                    }
+
+                });
+            } finally {
+                // Restore the original lock even if loading, browsing or saving throws.
+                if (oldLock) await pack.configure({ locked: true });
+            }
+            log("Completed: " + pack.title);
+            this.addText(`Completed: ${pack.title}`);
         }
     }
 
     addText(text="", cls="") {
-        $('.conversion-results', this.element).append($('<li>').addClass(cls).html(text));
-        if (this.autoscroll) {
-            $('.conversion-results', this.element).get(0).scrollTo(0, $('.conversion-results', this.element).get(0).scrollHeight);
-        }
+        const result = $('.conversion-results', this.element);
+        result.append($('<li>').addClass(cls).text(text));
+        const el = result.get(0);
+        if (this.autoscroll && el) el.scrollTo(0, el.scrollHeight);
     }
 }

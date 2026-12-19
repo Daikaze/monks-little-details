@@ -17,16 +17,19 @@ export const WithMLDMacroConfig = (MacroConfig) => {
         }
 
         onPersistPosition(position) {
+            const id = this.options.document?.id;
+            if (!id) return;
             let macroWindowSize = foundry.utils.duplicate(game.user.getFlag("monks-little-details", "macro-window-size") || {});
-            macroWindowSize[this.options.document.id] = { width: this.position.width, height: this.position.height };
+            if (macroWindowSize[id]?.width === this.position.width && macroWindowSize[id]?.height === this.position.height) return;
+            macroWindowSize[id] = { width: this.position.width, height: this.position.height };
             game.user.setFlag("monks-little-details", "macro-window-size", macroWindowSize);
         }
 
         _initializeApplicationOptions(options) {
             let applicationOptions = super._initializeApplicationOptions(options);
             let macroWindowSize = game.user.getFlag("monks-little-details", "macro-window-size") || {};
-            if (macroWindowSize[options.document.id]) {
-                let pos = macroWindowSize[options.document.id];
+            if (macroWindowSize[options.document?.id]) {
+                let pos = macroWindowSize[options.document?.id];
                 applicationOptions.position.width = pos.width || applicationOptions.position.width;
                 applicationOptions.position.height = pos.height || applicationOptions.position.height;
             }
@@ -35,6 +38,7 @@ export const WithMLDMacroConfig = (MacroConfig) => {
 
         async _onRender(context, options) {
             await super._onRender(context, options);
+            if ($('[data-action="apply"]', this.element).length) return;
             $('.form-footer', this.element).prepend(
                 $("<button>")
                     .attr("type", "button")

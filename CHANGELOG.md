@@ -1,3 +1,17 @@
+# Version 14.02 — Daikaze maintenance update
+
+- Fixed startup crash caused by treating the Foundry v14 status registry as an array.
+- Additional status edits are synchronized without overriding system/module-owned statuses; obsolete Little Details entries are removed.
+- Clear All uses the actor status API and preserves linked, transferred, multi-status and unrelated effect changes.
+- Fixed token-folder persistence, optional sound browsing, conversion re-entry and compendium lock restoration after failures.
+- Removed unused, unvalidated socket dispatcher.
+- Repaired the features-moved dialog using DialogV2 and guarded missing/differing core APIs.
+- Prevented repeated menu and canvas listeners; made M-key relocation respect scene bounds and recover from failed updates.
+- Fixed darkness progress for numeric durations, partial transitions and interrupted scenes.
+- Improved palette memory usage with bounded rendering, low-color handling and guaranteed temporary texture cleanup.
+- Scoped settings UI changes, guarded compendium and macro controls, and reduced unnecessary flag writes.
+- Versioned installation URLs point to the Daikaze fork. Original module ID and author attribution retained.
+
 # Version 14.01
 
 v14 Compatibility
@@ -789,3 +803,4 @@ Fixed some issues with Pathfinder
 
 # Version 1.0.2
 Initial release
+

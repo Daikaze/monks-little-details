@@ -14,15 +14,13 @@ export class HUDChanges {
                         const aEffect = statuses[a];
                         const bEffect = statuses[b];
 
-                        let aName = aEffect.name;
-                        let bName = bEffect.name;
-                        if (!aName) aName = i18n(aEffect.label);
-                        if (!bName) bName = i18n(bEffect.label);
+                        const aName = i18n(aEffect.title || aEffect.name || aEffect.label || aEffect.id || a);
+                        const bName = i18n(bEffect.title || bEffect.name || bEffect.label || bEffect.id || b);
 
                         const aid = aName || aEffect.id || a;
                         const bid = bName || bEffect.id || b;
 
-                        return aid > bid ? 1 : aid < bid ? -1 : 0;
+                        return String(aid).localeCompare(String(bid), game.i18n.lang);
                     });
 
                     statuses = Object.fromEntries(
@@ -43,9 +41,10 @@ export class HUDChanges {
     static async alterHUD(html) {
         if (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud")) {
             $('#token-hud').addClass('monks-little-details').toggleClass('highlight-image', setting('alter-hud-colour'));
-            const statuses = this._getStatusEffectChoices();
-
-            for (let img of $('> img,.effect-control > img', '#token-hud .col.right .status-effects')) {
+            const panel = $('.col.right .status-effects', html);
+            if (!panel.length) return;
+            for (let img of panel.children('img').add(panel.find('.effect-control > img'))) {
+                if ($(img).parent().hasClass('effect-container') || $(img).next().hasClass('effect-name')) continue;
                 let src = $(img).attr('src');
                 if (src == '') {
                     $(img).css({ 'visibility': 'hidden' });
@@ -55,68 +54,72 @@ export class HUDChanges {
 
                     var condition = CONFIG.statusEffects[statusId];
                     if (condition)
-                        title = i18n(condition.name);
+                        title = i18n(condition.name || condition.label || title || statusId);
 
                     $(img).removeAttr('data-tooltip-text');
 
                     if (game.system.id == "pf2e") {
                         $('<div>')
                             .addClass('effect-name')
-                            .html(title)
+                            .text(title ?? "")
                             .insertAfter(img);
                     } else {
-                        $('<div>').addClass('effect-container').insertAfter(img).append(img).append($('<div>').addClass('effect-name').html(title));
+                        $('<div>').addClass('effect-container').insertAfter(img).append(img).append($('<div>').addClass('effect-name').text(title ?? ""));
                     }
                 }
             };
 
-            if (game.system.id !== 'pf2e' && setting("clear-all")) {
+            if (game.system.id !== 'pf2e' && setting("clear-all") && !panel.find(".clear-all").length) {
                 $('.col.right .status-effects', html).append(
                     $('<div>').addClass('clear-all').html(`<i class="fas fa-times-circle"></i> ${i18n("MonksLittleDetails.ClearAll")}`).on("click", HUDChanges.clearAll.bind(this))
                 );
             }
 
-            let rows = Math.max(Math.ceil(($('.status-effects', html).children().length - 1) / 4), 1);
-            if (setting('sort-statuses') == 'columns') {   
-                $('.status-effects', html).css({ 'grid-template-rows': `repeat(${rows}, ${(100 / rows) - ((100 / (rows - 1)) * 0.09)}%)`, 'grid-auto-flow': 'column' });
-            }
-            $('.status-effects', html).get(0).style.setProperty('--effect-padding', (6 + 4 * (rows - 10)) + 'px');
+            const rows = Math.max(Math.ceil(panel.children().not(".clear-all").length / 4), 1);
+            if (setting('sort-statuses') == 'columns') {
+                const percent = rows === 1 ? 100 : (100 / rows) - ((100 / (rows - 1)) * 0.09);
+                panel.css({ 'grid-template-rows': `repeat(${rows}, ${percent}%)`, 'grid-auto-flow': 'column' });
+            } else panel.css({ 'grid-template-rows': '', 'grid-auto-flow': '' });
+            panel.get(0).style.setProperty('--effect-padding', Math.max(0, 6 + 4 * (rows - 10)) + 'px');
         }
     }
 
     static async clearAll(e) {
-        //find the tokenhud, get the TokenHUD.object  ...assuming it's a token?
-        const statuses = this._getStatusEffectChoices();
-
-        for (const [k, status] of Object.entries(statuses)) {
-            if (status.isActive) {
-                if (game.system.id == "dnd5e") {
-                    const existing = this.object.actor.effects.find(e => e.statuses.has(status.id));
-                    if (existing)
-                        await this.object.actor.deleteEmbeddedDocuments("ActiveEffect", [existing.id]);
-                } else {
-                    let effect = { id: status.id, icon: status.src };
-                    if (game.system.id == "D35E" && !Object.keys(CONFIG.D35E.conditions).includes(status.id)) {
-                        effect = status.id;
+        e.preventDefault();
+        e.stopPropagation();
+        const actor = this.object?.actor;
+        if (!actor || !actor.isOwner || this._mldClearing) return;
+        this._mldClearing = true;
+        const skipped = [];
+        try {
+            const statuses = this._getStatusEffectChoices();
+            for (const status of Object.values(statuses)) {
+                if (!status.isActive || !status.id) continue;
+                try {
+                    if (game.system.id === "dnd5e") {
+                        const effects = actor.effects.filter(effect => effect.statuses?.has(status.id));
+                        // Preserve item/spell-granted effects and effects combining multiple statuses.
+                        if (!effects.some(effect => !effect.disabled) || effects.some(effect => effect.statuses.size !== 1 || effect.transfer ||
+                            (effect.origin && effect.origin !== actor.uuid) ||
+                            (effect.changes ?? []).some(change => !(CONFIG.statusEffects[status.id]?.changes ?? []).some(base =>
+                                base.key === change.key && base.mode === change.mode && String(base.value) === String(change.value))))) {
+                            skipped.push(status.id);
+                            continue;
+                        }
                     }
-                    await this.object.toggleEffect(effect);
+                    if (typeof actor.toggleStatusEffect === "function" && CONFIG.statusEffects[status.id]) {
+                        await actor.toggleStatusEffect(status.id, { active: false });
+                    } else if (typeof this.object.toggleEffect === "function" && game.system.id !== "dnd5e") {
+                        await this.object.toggleEffect({ id: status.id, icon: status.src }, { active: false });
+                    } else skipped.push(status.id);
+                } catch (err) {
+                    console.warn("monks-little-details | Could not clear status:", status.id, err);
+                    skipped.push(status.id);
                 }
             }
+        } finally {
+            this._mldClearing = false;
         }
-
-        e.preventDefault();
-
-        /*
-        let selectedEffects = $('#token-hud .col.right .control-icon.effects .status-effects .effect-control.active');
-        for (let ctrl of selectedEffects) {
-            let img = $('img', ctrl).get(0);
-            if (img != undefined) {
-                const effect = (img.dataset.statusId && MonksLittleDetails.tokenHUD.object.actor) ?
-                    CONFIG.statusEffects.find(e => e.id === img.dataset.statusId) :
-                    img.getAttribute("src");
-
-                await MonksLittleDetails.tokenHUD.object.toggleEffect(effect);
-            }
-        };*/
+        if (skipped.length) ui.notifications.warn("Some linked or complex statuses were preserved: " + skipped.join(", "));
     }
 }

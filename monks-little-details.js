@@ -1,9 +1,10 @@
-﻿import { registerSettings } from "./settings.js";
+import { registerSettings } from "./settings.js";
 import { MMCQ } from "./quantize.js";
 import { UpdateImages } from "./apps/update-images.js";
 import { HUDChanges } from "./js/hud-changes.js";
 import { MonksCompendium } from "./apps/compendium.js";
-import { WithMLDMacroConfig } from "./apps/macro-config.js"
+import { WithMLDMacroConfig } from "./apps/macro-config.js";
+import { ModuleWarning } from "./apps/module-warning.js";
 
 export let debugEnabled = 0;
 
@@ -31,26 +32,67 @@ export let setting = key => {
 };
 
 export let patchFunc = (prop, func, type = "WRAPPER") => {
-    let nonLibWrapper = () => {
-        const oldFunc = eval(prop);
-        eval(`${prop} = function (event) {
-            return func.call(this, ${type != "OVERRIDE" ? "oldFunc.bind(this)," : ""} ...arguments);
-        }`);
+    const parts = prop.split(".");
+    const key = parts.pop();
+    const owner = parts.reduce((value, part) => value?.[part], globalThis);
+    if (!owner || typeof owner[key] !== "function") {
+        console.warn("monks-little-details | Skipping unavailable API:", prop);
+        return false;
     }
-    if (game.modules.get("lib-wrapper")?.active) {
-        try {
+    try {
+        if (game.modules.get("lib-wrapper")?.active) {
+            // Do not bypass lib-wrapper's conflict handling.
             libWrapper.register("monks-little-details", prop, func, type);
-        } catch (e) {
-            nonLibWrapper();
+        } else {
+            const original = owner[key];
+            owner[key] = function (...args) {
+                return type === "OVERRIDE" ? func.apply(this, args) : func.call(this, original.bind(this), ...args);
+            };
         }
-    } else {
-        nonLibWrapper();
+        return true;
+    } catch (e) {
+        console.warn("monks-little-details | Could not install wrapper:", prop, e);
+        return false;
     }
 }
 
 export class MonksLittleDetails {
     static tokenHUDimages = {};
     static movingToken = false;
+    static _addedStatuses = new Map();
+
+    static normalizeAdditionalEffects(effects) {
+        const unique = new Map();
+        for (const effect of Array.isArray(effects) ? effects : []) {
+            const id = typeof effect?.id === "string" ? effect.id.trim() : "";
+            const name = typeof effect?.name === "string" ? effect.name.trim() : "";
+            if (!id || !name || Object.hasOwn(Object.prototype, id) || unique.has(id)) continue;
+            unique.set(id, { ...effect, id, name });
+        }
+        return [...unique.values()];
+    }
+
+    static syncAdditionalEffects(effects = setting("additional-effects")) {
+        const registry = CONFIG.statusEffects;
+        if (!registry || Array.isArray(registry)) return;
+        // Never overwrite status configurations owned by Foundry, the system or other modules.
+        for (const [id, effect] of this._addedStatuses) {
+            if (registry[id] === effect) delete registry[id];
+        }
+        this._addedStatuses.clear();
+        if (!this.canDo("add-extra-statuses") || !setting("add-extra-statuses")) return;
+        for (const effect of this.normalizeAdditionalEffects(effects)) {
+            if (Object.hasOwn(registry, effect.id)) continue;
+            registry[effect.id] = effect;
+            this._addedStatuses.set(effect.id, effect);
+        }
+    }
+
+    static getImagePath(document) {
+        if (!document) return undefined;
+        if (CONFIG.Scene?.documentClass && document instanceof CONFIG.Scene.documentClass) return document.levels?.sorted?.[0]?.background?.src;
+        return document.src || document.img || document.background?.src || document.texture?.src;
+    }
 
     static canDo(setting) {
         //needs to not be on the reject list, and if there is an only list, it needs to be on it.
@@ -72,8 +114,6 @@ export class MonksLittleDetails {
                 }
             });
         } catch { }
-
-        MonksLittleDetails.SOCKET = "module.monks-little-details";
 
         MonksLittleDetails._rejectlist = {
             "add-extra-statuses": [],
@@ -155,14 +195,14 @@ export class MonksLittleDetails {
             }
         }*/
 
-        if (setting("alter-hud"))
+        if (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud"))
             HUDChanges.init();
 
         let releaseAll = function (wrapped, ...args) {
             if (this.controlled.length) {
                 let data = { tokens: this.controlled.map(t => t.document) };
                 let id = window.setTimeout(() => {
-                    if (id == MonksLittleDetails._selectedTokens.id)
+                    if (id == MonksLittleDetails._selectedTokens?.id)
                         delete MonksLittleDetails._selectedTokens;
                 }, 400);
                 data.id = id;
@@ -174,38 +214,36 @@ export class MonksLittleDetails {
         patchFunc("foundry.canvas.layers.TokenLayer.prototype.releaseAll", releaseAll);
 
         patchFunc("foundry.canvas.groups.EffectsCanvasGroup.prototype.animateDarkness", function (wrapped, ...args) {
-            let result = wrapped(...args);
-            if (result !== false && game.user.isGM && setting("lighting-progress")) {
-                let [target, { duration }] = args;
-
-                if (duration > 0) {
-                    let label = `Transitioning to ${target == 0 ? 'day' : 'night'}`;
-
-                    if (MonksLittleDetails.darknessTimer) {
-                        clearInterval(MonksLittleDetails.darknessTimer);
-                        MonksLittleDetails.darknessTimer = undefined;
-                    }
-                    let bar = MonksLittleDetails.darknessBar;
-                    if (!bar || !ui.notifications.has(bar)) {
-                        bar = MonksLittleDetails.darknessBar = ui.notifications.info(label, { progress: true });
-                    }
-
-                    bar.update({ message: label, pct: 0 });
-                    MonksLittleDetails.darknessTimer = setInterval(() => {
-                        if (ui.notifications.has(bar)) {
-                            let pct = 1.0 - Math.abs(target - canvas.environment.darknessLevel);
-                            if (pct < 1.0) {
-                                bar.update({ pct });
-                                return;
-                            }
-                        }
-
-                        clearInterval(MonksLittleDetails.darknessTimer);
-                        MonksLittleDetails.darknessTimer = undefined;
-                        MonksLittleDetails.darknessBar.remove();
-                        MonksLittleDetails.darknessBar = undefined;
-                    }, 50);
+            const start = canvas.environment?.darknessLevel;
+            const result = wrapped(...args);
+            if (result === false || !game.user.isGM || !setting("lighting-progress")) return result;
+            const [target = 1, durationArg = 10000] = args;
+            const duration = typeof durationArg === "number" ? durationArg : durationArg?.duration ?? 10000;
+            if (!(duration > 0) || !Number.isFinite(start) || !Number.isFinite(target) || start === target) return result;
+            MonksLittleDetails.clearDarknessProgress();
+            const label = `Transitioning to ${target === 0 ? "day" : target === 1 ? "night" : `darkness ${target}`}`;
+            const bar = MonksLittleDetails.darknessBar = ui.notifications.info(label, { progress: true });
+            if (typeof bar?.update !== "function") return result;
+            const endTime = Date.now() + duration + 1000;
+            const sceneId = canvas.scene?.id;
+            const timer = MonksLittleDetails.darknessTimer = setInterval(() => {
+                if (MonksLittleDetails.darknessBar !== bar || canvas.scene?.id !== sceneId ||
+                    !ui.notifications.has(bar) || Date.now() >= endTime) {
+                    if (MonksLittleDetails.darknessBar === bar) MonksLittleDetails.clearDarknessProgress();
+                    else clearInterval(timer);
+                    return;
                 }
+                const current = canvas.environment?.darknessLevel;
+                if (!Number.isFinite(current)) return MonksLittleDetails.clearDarknessProgress();
+                const pct = Math.max(0, Math.min(1, (current - start) / (target - start)));
+                bar.update({ pct });
+                if (pct >= 0.999) MonksLittleDetails.clearDarknessProgress();
+            }, 100);
+            if (result?.then) {
+                const complete = () => {
+                    if (MonksLittleDetails.darknessBar === bar) MonksLittleDetails.clearDarknessProgress();
+                };
+                result.then(complete, complete);
             }
             return result;
         });
@@ -214,7 +252,7 @@ export class MonksLittleDetails {
             let result = wrapped(...args);
             let moveKey = MonksLittleDetails.getMoveKey();
 
-            if (game.user.isGM && moveKey && game.keyboard.downKeys.has(moveKey)) {
+            if (result && game.user.isGM && moveKey && game.keyboard.downKeys.has(moveKey)) {
                 result.ignoreWalls = true; //ignore walls when moving tokens with the m key
                 result.ignoreCost = true; //ignore costs when moving tokens with the m key
             }
@@ -222,32 +260,34 @@ export class MonksLittleDetails {
             return result;
         });
 
-        patchFunc("foundry.applications.apps.FilePicker.prototype._onSubmit", async (wrapped, ...args) => {
-            let [ev] = args;
-            let path = ev.target.file.value;
-
-            if (path && path.length) {
-                let idx = path.lastIndexOf("/");
-                let target = path.substring(0, idx);
-
-                MonksLittleDetails.addQuickLink(target);
+        patchFunc("foundry.applications.apps.FilePicker.prototype._onSubmit", async function (wrapped, ...args) {
+            const ev = args[0];
+            const path = ev?.target?.file?.value ?? ev?.target?.querySelector?.('[name="file"]')?.value;
+            if (setting("add-quicklinks") && typeof path === "string" && path.length) {
+                const idx = path.lastIndexOf("/");
+                try { MonksLittleDetails.addQuickLink(idx >= 0 ? path.substring(0, idx) : ""); }
+                catch (e) { console.warn("monks-little-details | Could not save quick link", e); }
             }
-
             return wrapped(...args);
         });
 
-        foundry.applications.api.DocumentSheetV2.prototype.constructor.DEFAULT_OPTIONS.actions.copyImagePath = MonksLittleDetails.onCopyImagePath;
-
-        patchFunc("foundry.applications.api.DocumentSheetV2.prototype._renderFrame", function (wrapped, ...args) {
-            const frame = wrapped(...args);
-            if (this.document instanceof foundry.abstract.Document && this.document.id && (this.document instanceof CONFIG.Scene.documentClass ? this.document.levels.sorted[0].background.src : this.document.src || this.document.img || this.document.background?.src || this.document.texture?.src) && this.window.close) {
-                const copyLabel = "Copy image file path";
-                const copyId = `<button type="button" class="header-control fa-solid fa-file-image icon" data-action="copyImagePath"  data-tooltip="${copyLabel}" aria-label="${copyLabel}"></button>`;
-                this.window.close?.insertAdjacentHTML("beforebegin", copyId);
+        try {
+            const documentOptions = foundry.applications.api.DocumentSheetV2?.DEFAULT_OPTIONS;
+            if (documentOptions?.actions) {
+                documentOptions.actions.copyImagePath = MonksLittleDetails.onCopyImagePath;
+                patchFunc("foundry.applications.api.DocumentSheetV2.prototype._renderFrame", function (wrapped, ...args) {
+                    const frame = wrapped(...args);
+                    if (this.document?.id && MonksLittleDetails.getImagePath(this.document) && this.window?.close &&
+                        !this.window.close.parentElement?.querySelector('[data-action="copyImagePath"]')) {
+                        const copyLabel = "Copy image file path";
+                        this.window.close.insertAdjacentHTML("beforebegin", `<button type="button" class="header-control fa-solid fa-file-image icon" data-action="copyImagePath" data-tooltip="${copyLabel}" aria-label="${copyLabel}"></button>`);
+                    }
+                    return frame;
+                });
             }
-
-            return frame;
-        });
+        } catch (e) {
+            console.warn("monks-little-details | Could not register image path action", e);
+        }
 
         /*
         patchFunc("foundry.canvas.layers.ControlsLayer.prototype.drawCursor", function (wrapped, ...args) {
@@ -264,7 +304,8 @@ export class MonksLittleDetails {
             patchFunc("foundry.applications.sidebar.tabs.ChatLog.prototype.notify", function (wrapped, ...args) {
                 if (!this.rendered) return;
 
-                let [message, { newMessage }] = args;
+                let [message, { newMessage } = {}] = args;
+                if (!message) return wrapped(...args);
 
                 // Post a chat card notification if the setting is enabled and this is a new message.
                 if (!newMessage || !this._shouldShowNotifications()) {
@@ -293,12 +334,12 @@ export class MonksLittleDetails {
         patchFunc("foundry.applications.sidebar.tabs.ActorDirectory.prototype.renderPopout", function (wrapped, ...args) {
             if (setting("open-actor")) {
                 if (game.user.isGM) {
-                    if (MonksLittleDetails._lastActor)
+                    if (MonksLittleDetails._lastActor?.sheet)
                         MonksLittleDetails._lastActor.sheet.render(true, { focus: true });
                     else
                         return wrapped(...args);
                 } else {
-                    if (game.user.character)
+                    if (game.user.character?.sheet)
                         game.user.character.sheet.render(true, { focus: true });
                     else
                         return wrapped(...args);
@@ -311,12 +352,12 @@ export class MonksLittleDetails {
             let [options] = args;
             let { left } = (options || {});
             let noPosition = !this.position || !this.position.left;
-            let noLeft = !left;
+            let noLeft = left == null;
             let result = wrapped(...args);
             [options] = args;
             left = (options || {}).left;
             let scale = (options || {}).scale;
-            if (noLeft && noPosition && this.hasFrame && setting("dual-monitor") != "none") {
+            if (result && this.element && noLeft && noPosition && this.hasFrame && setting("dual-monitor") != "none") {
                 const el = this.element;
                 let current_scale = this.position.scale;
                 let current_left = this.position.left;
@@ -348,8 +389,16 @@ export class MonksLittleDetails {
         */
     }
 
+    static clearDarknessProgress() {
+        clearInterval(MonksLittleDetails.darknessTimer);
+        MonksLittleDetails.darknessTimer = undefined;
+        MonksLittleDetails.darknessBar?.remove?.();
+        MonksLittleDetails.darknessBar = undefined;
+    }
+
     static onCopyImagePath = function (event) {
-        let src = this.document instanceof CONFIG.Scene.documentClass ? this.document.levels.sorted[0].background.src : (this.document.src || this.document.img || this.document.background?.src || this.document.texture?.src);
+        const src = MonksLittleDetails.getImagePath(this.document);
+        if (!src) return;
         event.preventDefault();
         event.stopPropagation(); // Don't trigger other events
         if (event.detail > 1) return; // Ignore repeated clicks
@@ -419,7 +468,7 @@ export class MonksLittleDetails {
                             .addClass('quick-link-item flexrow')
                             .attr('target', j.target)
                             .append($('<div>').addClass('quick-favorite').html(`<i class="fa-star ${j.favorite ? "fa-solid" : "fa-regular"}"></i>`).click(MonksLittleDetails.toggleFavorite.bind(j, j.target)))
-                            .append($('<div>').addClass('quick-title').html(j.target ? j.target : "-- root --"))
+                            .append($('<div>').addClass('quick-title').text(j.target || "-- root --"))
                             .click(MonksLittleDetails.selectQuickLink.bind(l, j.target));
                     }));
                 }
@@ -433,9 +482,10 @@ export class MonksLittleDetails {
 
         let quicklinks = foundry.utils.duplicate(game.user.getFlag("monks-little-details", "quicklinks") || []);
         let link = quicklinks.find(q => q.target == target);
+        if (!link) return;
         link.favorite = !link.favorite;
         game.user.setFlag("monks-little-details", "quicklinks", quicklinks);
-        $(`.quick-link-item[target="${target}"] .quick-favorite i`).toggleClass("fa-solid", link.favorite).toggleClass("fa-regular", !link.favorite);
+        $(".quick-link-item").filter((_, el) => el.getAttribute("target") === target).find(".quick-favorite i").toggleClass("fa-solid", link.favorite).toggleClass("fa-regular", !link.favorite);
 
         $(".quick-link-input-button").each(function () {
             let target = $(this).next().val();
@@ -453,24 +503,13 @@ export class MonksLittleDetails {
     }
 
     static async ready() {
-        if (MonksLittleDetails.canDo("add-extra-statuses") && setting("add-extra-statuses")) {
-            for (let e of setting("additional-effects") || []) {
-                if (e.id && e.name) {
-                    if (game.system.id == "pf2e") {
-                        if (!CONFIG.statusEffects[e.id])
-                            CONFIG.statusEffects[e.id] = e;
-                    } else {
-                        if (e.id && !CONFIG.statusEffects.some(s => s.id == e.id))
-                            CONFIG.statusEffects[e.id] = e;
-                    }
-                }
-            }
-        }
+        MonksLittleDetails.syncAdditionalEffects();
 
         if (game.user.getFlag("monks-little-details", "sidebar-tab")) {
             let tab = game.user.getFlag("monks-little-details", "sidebar-tab");
             if (tab && ui.sidebar.tabGroups.primary != tab) {
-                ui.sidebar.changeTab(tab, "primary");
+                try { ui.sidebar.changeTab(tab, "primary"); }
+                catch (e) { console.warn("monks-little-details | Could not restore sidebar tab:", tab, e); }
             }
         }
         if (game.user.getFlag("monks-little-details", "sidebar-expanded") !== undefined) {
@@ -480,8 +519,10 @@ export class MonksLittleDetails {
             }
         }
 
-        CONFIG.Macro.sheetClasses.chat['core.MacroConfig'].cls = WithMLDMacroConfig(CONFIG.Macro.sheetClasses.chat['core.MacroConfig'].cls);
-        CONFIG.Macro.sheetClasses.script['core.MacroConfig'].cls = WithMLDMacroConfig(CONFIG.Macro.sheetClasses.script['core.MacroConfig'].cls);
+        for (const type of ["chat", "script"]) {
+            const registration = CONFIG.Macro?.sheetClasses?.[type]?.["core.MacroConfig"];
+            if (typeof registration?.cls === "function") registration.cls = WithMLDMacroConfig(registration.cls);
+        }
 
         MonksLittleDetails.injectCSS();
 
@@ -508,10 +549,9 @@ export class MonksLittleDetails {
         game.settings.settings.get("monks-little-details.find-my-token").default = !game.user.isGM;
 
         HUDChanges.ready();
-        game.socket.on(MonksLittleDetails.SOCKET, MonksLittleDetails.onMessage);
 
         //remove notify
-        $('#sidebar .tabs button[role="tab"]').on('click.monks-little-details', function (event) {
+        $('#sidebar .tabs button[role="tab"]').off('click.monks-little-details').on('click.monks-little-details', function (event) {
             let pip = $(event.currentTarget).siblings(".notification-pip");
             pip.removeClass("active");
             $(event.currentTarget).removeClass("highlight"); 
@@ -560,7 +600,7 @@ export class MonksLittleDetails {
                 { name: "Region Layer", tool: 'regions', restricted: true },
                 { name: "Note Layer", tool: 'notes', restricted: false }
             ];
-            if (game.modules["enhanced-terrain-layer"]?.active)
+            if (game.modules.get("enhanced-terrain-layer")?.active)
                 layers.push({ name: i18n("MonksLittleDetails.TerrainLayer"), tool: 'terrain', def: "KeyL", restricted: true });
 
             layers.map(l => {
@@ -583,12 +623,12 @@ export class MonksLittleDetails {
 
     static swapTool(controlName, quick = true) {
         let control = ui.controls.control;
-        if (control.name != controlName && MonksLittleDetails.switchTool == undefined) {
+        if (control && control.name != controlName && MonksLittleDetails.switchTool == undefined) {
             if (quick !== false) //e?.shiftKey
                 MonksLittleDetails.switchTool = { control: control, tool: control.activeTool };
             let newcontrol = ui.controls.controls[controlName];
             if (newcontrol != undefined) {
-                (canvas[newcontrol.layer] || canvas[controlName]).activate();
+                (canvas[newcontrol.layer] || canvas[controlName])?.activate?.();
             }
         }
     }
@@ -596,7 +636,7 @@ export class MonksLittleDetails {
     static releaseTool() {
         if (MonksLittleDetails.switchTool != undefined) {
             if (MonksLittleDetails.switchTool.control) {
-                (canvas[MonksLittleDetails.switchTool.control.layer] || canvas[MonksLittleDetails.switchTool.control.name]).activate();
+                (canvas[MonksLittleDetails.switchTool.control.layer] || canvas[MonksLittleDetails.switchTool.control.name])?.activate?.();
             }
             delete MonksLittleDetails.switchTool;
         }
@@ -674,15 +714,21 @@ export class MonksLittleDetails {
     static async moveTokens(event) {
         let moveKey = MonksLittleDetails.getMoveKey();
 
-        if (game.user.isGM && moveKey && game.keyboard.downKeys.has(moveKey)) {
+        if (game.user.isGM && moveKey && game.keyboard.downKeys.has(moveKey) && canvas.ready && !MonksLittleDetails.movingToken) {
             let tokens = canvas.tokens.controlled.map(t => t.document);
             if (!tokens.length && MonksLittleDetails._selectedTokens?.tokens)
                 tokens = MonksLittleDetails._selectedTokens.tokens;
+            tokens = tokens.filter(token => token.parent?.id === canvas.scene?.id);
             if (tokens.length > 0) {
-                let pos = event.data.getLocalPosition(canvas.app.stage);
-                let gs = canvas.scene.dimensions.size;
-                pos.x = Math.floor(pos.x / gs) * gs;
-                pos.y = Math.floor(pos.y / gs) * gs;
+                const pos = event.getLocalPosition?.(canvas.app.stage) ?? event.data?.getLocalPosition?.(canvas.app.stage);
+                if (!pos) return;
+                const dimensions = canvas.scene.dimensions;
+                const gs = dimensions.size;
+                const rect = dimensions.sceneRect ?? dimensions.rect;
+                const gridless = canvas.scene.grid.type === CONST.GRID_TYPES.GRIDLESS;
+                const snap = (value, origin) => gridless ? value : origin + Math.floor((value - origin) / gs) * gs;
+                pos.x = snap(pos.x, rect.x);
+                pos.y = snap(pos.y, rect.y);
 
                 let mid = {
                     x: tokens[0].x,
@@ -709,12 +755,12 @@ export class MonksLittleDetails {
                     let pt = { x: pos.x + offset.x, y: pos.y + offset.y };
                     //let shift = { x: Math.floor(((tokens[i].width * gs) / 2) / gs) * gs, y: Math.floor(((tokens[i].height * gs) / 2) / gs) * gs };
                     //pt = { x: pt.x - shift.x, y: pt.y - shift.y };
-                    pt.x = Math.floor(pt.x / gs) * gs;
-                    pt.y = Math.floor(pt.y / gs) * gs;
-
-                    // Make sure that the position is within the scene boundaries
-                    pt.x = Math.clamp(pt.x, 0, canvas.scene.dimensions.width - tokens[i].width * gs);
-                    pt.y = Math.clamp(pt.y, 0, canvas.scene.dimensions.height - tokens[i].height * gs);
+                    pt.x = snap(pt.x, rect.x);
+                    pt.y = snap(pt.y, rect.y);
+                    const maxX = Math.max(rect.x, rect.x + rect.width - (tokens[i].object?.w ?? tokens[i].width * gs));
+                    const maxY = Math.max(rect.y, rect.y + rect.height - (tokens[i].object?.h ?? tokens[i].height * gs));
+                    pt.x = Math.max(rect.x, Math.min(pt.x, maxX));
+                    pt.y = Math.max(rect.y, Math.min(pt.y, maxY));
 
                     //t.update({ x: px[0], y: px[1] }, { animate: false });
                     updates.push({ _id: tokens[i].id });
@@ -726,8 +772,13 @@ export class MonksLittleDetails {
                 if (updates.length) {
                     operation.updates = updates;
                     MonksLittleDetails.movingToken = true;
-                    await canvas.scene.updateEmbeddedDocuments("Token", updates, operation);
-                    MonksLittleDetails.movingToken = false;
+                    try {
+                        await canvas.scene.updateEmbeddedDocuments("Token", updates, operation);
+                    } catch (e) {
+                        console.error("monks-little-details | Token movement failed", e);
+                    } finally {
+                        MonksLittleDetails.movingToken = false;
+                    }
                 }
             }
         }
@@ -762,74 +813,55 @@ export class MonksLittleDetails {
         return pixelArray;
     }
 
-    static getPalette(src, element, ctrl, fn) {
-        // Create custom CanvasImage object
-        if (src != undefined) {
-            foundry.canvas.loadTexture(src).then((texture) => {
-                if (texture != undefined) {
-                    // Create a temporary Sprite using the Tile texture
-                    const sprite = new PIXI.Sprite(texture);
-                    sprite.width = texture.width;
-                    sprite.height = texture.height;
-                    sprite.anchor.set(0.5, 0.5);
-                    sprite.position.set(texture.width / 2, texture.height / 2);
-
-                    // Create or update the alphaMap render texture
-                    const tex = PIXI.RenderTexture.create({ width: texture.width, height: texture.height });
-
-                    // Render the sprite to the texture and extract its pixels
-                    canvas.app.renderer.render(sprite, { renderTexture: tex });
-                    let pixels = canvas.app.renderer.extract.pixels(tex);
-                    tex.destroy(true);
-
-                    const pixelCount = texture.width * texture.height;
-
-                    const pixelArray = MonksLittleDetails.createPixelArray(pixels, pixelCount, 10);
-
-                    if (pixelArray.length == 0) {
-                        $(element).remove();
-                        return;
-                    }
-
-                    sprite.destroy();
-
-                    // Send array to quantize function which clusters values
-                    // using median cut algorithm
-                    const cmap = MMCQ.quantize(pixelArray, 5);
-                    const palette = cmap ? cmap.palette() : [];
-
-                    $(element).empty();
-                    for (let i = 0; i < palette.length; i++) {
-                        var hexCode = MonksLittleDetails.rgbToHex(palette[i][0], palette[i][1], palette[i][2]);
-                        $(element).append($('<div>').addClass('background-palette').attr('title', hexCode).css({ backgroundColor: hexCode }).on('click', $.proxy(fn, MonksLittleDetails, hexCode, ctrl, element)));
-                    }
-                }
-            })
+    static async getPalette(src, element, ctrl, fn) {
+        if (!src || !canvas?.app?.renderer) { $(element).remove(); return; }
+        let sprite, tex;
+        try {
+            const texture = await foundry.canvas.loadTexture(src);
+            if (!texture?.width || !texture?.height || !$(element).get(0)?.isConnected) return;
+            // Sample a small render target rather than allocating a second full-size map texture.
+            const scale = Math.min(1, 512 / Math.max(texture.width, texture.height));
+            const width = Math.max(1, Math.round(texture.width * scale));
+            const height = Math.max(1, Math.round(texture.height * scale));
+            sprite = new PIXI.Sprite(texture);
+            sprite.width = width;
+            sprite.height = height;
+            tex = PIXI.RenderTexture.create({ width, height });
+            canvas.app.renderer.render(sprite, { renderTexture: tex });
+            const pixels = canvas.app.renderer.extract.pixels(tex);
+            const pixelArray = MonksLittleDetails.createPixelArray(pixels, width * height, 10);
+            if (!pixelArray.length) { $(element).remove(); return; }
+            const palette = MMCQ.quantize(pixelArray, 5)?.palette() ?? [];
+            $(element).empty();
+            for (const [r, g, b] of palette) {
+                const hexCode = MonksLittleDetails.rgbToHex(r, g, b);
+                $(element).append($('<div>').addClass('background-palette').attr('title', hexCode)
+                    .css({ backgroundColor: hexCode }).on('click', (event) => {
+                        event.stopPropagation();
+                        fn.call(MonksLittleDetails, hexCode, ctrl, element);
+                    }));
+            }
+        } catch (e) {
+            console.warn("monks-little-details | Could not extract palette", e);
+            $(element).remove();
+        } finally {
+            tex?.destroy(true);
+            sprite?.destroy();
         }
-    };
+    }
 
     static async updateSceneBackground(hexCode, ctrl, element) {
-        $('.background-palette-container', element).remove();
-        $("input", ctrl).val(hexCode).get(0).dispatchEvent(new Event('change'));
+        $(element).remove();
+        $("input", ctrl).val(hexCode).get(0)?.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    static updatePlayerColour(hexCode, ctrl, element) {
-        $('.background-palette-container', element).remove();
-        $('input', ctrl).val(hexCode).get(0).dispatchEvent(new Event('change'));   
-    }
-
-    static emit(action, args = {}) {
-        args.action = action;
-        args.senderId = game.user.id;
-        game.socket.emit(MonksLittleDetails.SOCKET, args, (resp) => { });
-    }
-
-    static onMessage(data) {
-        MonksLittleDetails[data.action].call(MonksLittleDetails, data);
+    static async updatePlayerColour(hexCode, ctrl, element) {
+        $(element).remove();
+        $('input', ctrl).val(hexCode).get(0)?.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     static isDefeated(token) {
-        return (token && (token.combatant && token.combatant.defeated) || token.actor?.effects.find(e => e.getFlag("core", "statusId") === CONFIG.specialStatusEffects.DEFEATED) || token.document.overlayEffect == CONFIG.controlIcons.defeated);
+        return !!(token && (token.combatant?.defeated || token.actor?.statuses?.has(CONFIG.specialStatusEffects.DEFEATED) || (CONFIG.controlIcons.defeated && token.document?.overlayEffect === CONFIG.controlIcons.defeated)));
     }
 
     static showUpdateImages() {
@@ -842,20 +874,24 @@ Hooks.once('init', MonksLittleDetails.init);
 Hooks.on("ready", MonksLittleDetails.ready);
 
 Hooks.on("canvasReady", () => {
+    canvas.stage.off("mousedown", MonksLittleDetails.moveTokens);
     canvas.stage.on("mousedown", MonksLittleDetails.moveTokens);    //move all tokens while holding down m
+});
+Hooks.on("canvasTearDown", () => {
+    canvas.stage?.off("mousedown", MonksLittleDetails.moveTokens);
+    delete MonksLittleDetails._selectedTokens;
+    MonksLittleDetails.clearDarknessProgress();
 });
 
 Hooks.on('renderSceneConfig', async (app, html, options) => {
     if (game.settings.get("monks-little-details", 'scene-palette')) {
-        MonksLittleDetails.currentScene = app.document;
-
         let backgroundColor = $('color-picker[name="backgroundColor"]', html);
         backgroundColor.css({ position: 'relative' });
         $('<button>').attr('type', 'button').html('<i class="fas fa-palette"></i>').on('click', function (e) {
             let element = $(this).siblings('.background-palette-container');
             if (element.length == 0) {
                 element = $('<div>').addClass('background-palette-container flexrow').insertAfter(this);
-                MonksLittleDetails.getPalette(MonksLittleDetails.currentScene.levels.sorted[0].background.src, element, backgroundColor, MonksLittleDetails.updateSceneBackground);
+                MonksLittleDetails.getPalette(MonksLittleDetails.getImagePath(app.document), element, backgroundColor, MonksLittleDetails.updateSceneBackground);
             } else {
                 element.remove();
             }
@@ -863,7 +899,7 @@ Hooks.on('renderSceneConfig', async (app, html, options) => {
             e.stopPropagation();
         }).appendTo(backgroundColor);
 
-        $(html).on("click", () => { $('.background-palette-container', html).remove(); });
+        $(html).off("click.mldPalette").on("click.mldPalette", () => { $('.background-palette-container', html).remove(); });
     }
 
     app.setPosition({ height: 'auto' });
@@ -889,15 +925,15 @@ Hooks.on('renderUserConfig', async (app, html, options) => {
         }).appendTo(playerColor);
     }
 
-    $(app.element).on("click", () => { $('.background-palette-container', app.element).remove(); });
+    $(app.element).off("click.mldPalette").on("click.mldPalette", () => { $('.background-palette-container', app.element).remove(); });
 
     app.setPosition({ height: 'auto' });
 });
 
 Hooks.on("renderSettingsConfig", (app, html, data) => {
-    $('<p>').addClass('mld-warning').append('<i class="fas fa-circle-question"></i> Where have all of my features gone? ').append($('<a>').html("Click here").on("click", () => { new ModuleWarning().render(true); })).insertBefore($('[name="monks-little-details.alter-hud"]').parents('div.form-group:first'));
-    $('<div>').addClass('form-group group-header').html(i18n("MonksLittleDetails.SystemChanges")).insertBefore($('[name="monks-little-details.alter-hud"]').parents('div.form-group:first'));
-    $('<div>').addClass('form-group group-header').html(i18n("MonksLittleDetails.AddedFeatures")).insertBefore($('[name="monks-little-details.scene-palette"]').parents('div.form-group:first'));
+    $('<p>').addClass('mld-warning').append('<i class="fas fa-circle-question"></i> Where have all of my features gone? ').append($('<a>').html("Click here").on("click", () => { ModuleWarning.show(); })).insertBefore($('[name="monks-little-details.alter-hud"]', html).parents('div.form-group:first'));
+    $('<div>').addClass('form-group group-header').html(i18n("MonksLittleDetails.SystemChanges")).insertBefore($('[name="monks-little-details.alter-hud"]', html).parents('div.form-group:first'));
+    $('<div>').addClass('form-group group-header').html(i18n("MonksLittleDetails.AddedFeatures")).insertBefore($('[name="monks-little-details.scene-palette"]', html).parents('div.form-group:first'));
 
     let pauseBorder = $('input[name="monks-little-details.pause-border-colour"]', html).val();
     if (pauseBorder != undefined) {
@@ -906,7 +942,7 @@ Hooks.on("renderSettingsConfig", (app, html, data) => {
             pauseBorder = "#" + pauseBorder;
         }
         let pauseColour = $(`<color-picker style="flex: 0 0 140px;" value="${pauseBorder}" name="monks-little-details.pause-border-colour">`);
-        $('input[name="monks-little-details.pause-border-colour"]').replaceWith(pauseColour);
+        $('input[name="monks-little-details.pause-border-colour"]', html).replaceWith(pauseColour);
     }
 });
 
@@ -927,7 +963,7 @@ Hooks.on("renderCompendium", (compendium, html, data) => {
 
                     const { entryId } = ev.currentTarget.closest('[data-entry-id]').dataset;
                     compendium.collection.getDocument(entryId).then(entry => {
-                        let img = entry.levels.sorted[0].background.src;
+                        let img = MonksLittleDetails.getImagePath(entry);
                         if (img) {
                             if (foundry.helpers.media.VideoHelper.hasVideoExtension(img))
                                 foundry.helpers.media.ImageHelper.createThumbnail(img, { width: entry.width, height: entry.height }).then(img => {
@@ -1026,6 +1062,7 @@ Hooks.on("preUpdateToken", (document, update, options, userId) => {
 Hooks.on("getSceneControlButtons", (controls) => {
     if (setting("find-my-token")) {
         let tokenControls = controls["tokens"];
+        if (!tokenControls?.tools) return;
         tokenControls.tools["findtoken"] = {
             name: "findtoken",
             title: "MonksLittleDetails.FindMyToken",
@@ -1069,7 +1106,8 @@ Hooks.on('renderAmbientSoundConfig', (app, html, data) => {
 
 Hooks.on("renderActorSheetV2", (sheet) => {
     MonksLittleDetails._lastActor = sheet.document;
-    game.user.setFlag("monks-little-details", "last-actor", sheet.document.uuid);
+    if (game.user.getFlag("monks-little-details", "last-actor") !== sheet.document.uuid)
+        game.user.setFlag("monks-little-details", "last-actor", sheet.document.uuid);
 })
 
 Hooks.on("getFolderContextOptions", (app, entries) => {
@@ -1123,8 +1161,8 @@ Hooks.on('renderModuleManagement', (app, html, data) => {
             }
         }
 
-        for (let mod of data.modules) {
-            if (mod.relationships.requires.length) {
+        for (let mod of data.modules ?? []) {
+            if (mod.relationships?.requires?.length) {
                 for (let dep of mod.relationships.requires) {
                     if (requires[dep.id] == undefined)
                         requires[dep.id] = [mod.id];
@@ -1159,8 +1197,8 @@ Hooks.on("getActorContextOptions", (app, entries) => {
             icon: '<i class="fas fa-random"></i>',
             condition: li => {
                 if (canvas.tokens.controlled.length == 0 && (game.user.isGM || !game.user.character)) return false;
-                const actor = game.actors.get(li.dataset.entryId);
-                const canPolymorph = game.user.isGM || (actor.isOwner && game.user.can("TOKEN_CREATE") && game.settings.get("dnd5e", "allowPolymorphing"));
+                const actor = app.collection?.get(li.dataset.entryId) ?? game.actors.get(li.dataset.entryId);
+                const canPolymorph = game.user.isGM || (actor?.isOwner && game.user.can("TOKEN_CREATE") && game.settings.get("dnd5e", "allowPolymorphing"));
                 return canPolymorph;
             },
             callback: async (li) => {
@@ -1178,8 +1216,8 @@ Hooks.on("getActorContextOptions", (app, entries) => {
                     actors = [game.user.character];
 
                 for (let actor of actors) {
-                    if (actor)
-                        actor.sheet._onDropActor({ preventDefault: () => { }, target: { closest: () => { return false } } }, from);
+                    if (typeof actor?.sheet?._onDropActor === "function")
+                        await actor.sheet._onDropActor({ preventDefault: () => { }, target: { closest: () => false } }, from);
                 }
             }
         });
@@ -1200,7 +1238,7 @@ Hooks.on("renderFilePicker", (app, html, data) => {
         MonksLittleDetails.buildQuickLinks(quicklinks, list);
         let link = quicklinks.find(q => q.target == app.result.target);
 
-        $(html).click(function () { list.removeClass('open') });
+        $(html).off("click.mldQuicklinks").on("click.mldQuicklinks", function () { list.removeClass("open"); });
 
         $('input[name="target"]', html)
             .css({ "padding-left": "25px" })
@@ -1272,7 +1310,7 @@ Hooks.on("renderChatMessageHTML", (app, html, data) => {
 });
 
 Hooks.on("renderMainMenu", (app, html, data, options) => {
-    $("#menu").click((ev) => {
+    $("#menu").off("click.mldMenu").on("click.mldMenu", (ev) => {
         if (ui.menu.rendered) {
             ui.menu.toggle();
         }
@@ -1280,10 +1318,11 @@ Hooks.on("renderMainMenu", (app, html, data, options) => {
 });
 
 Hooks.on("changeSidebarTab", (tab) => {
-    if (tab)
+    if (tab?.tabName && game.user.getFlag("monks-little-details", "sidebar-tab") !== tab.tabName)
         game.user.setFlag("monks-little-details", "sidebar-tab", tab.tabName);
 });
 
 Hooks.on("collapseSidebar", (app, collapse) => {
-    game.user.setFlag("monks-little-details", "sidebar-expanded", app.expanded);
+    if (game.user.getFlag("monks-little-details", "sidebar-expanded") !== app.expanded)
+        game.user.setFlag("monks-little-details", "sidebar-expanded", app.expanded);
 });

@@ -44,10 +44,11 @@ export class MonksCompendium {
     static _onSearchFilter(html) {
         const searchInput = $("input[name='search']", html)[0];
         const inputEvent = new Event('input');
-        searchInput.dispatchEvent(inputEvent);
+        searchInput?.dispatchEvent(inputEvent);
     }
 
     static _onCompendiumFilter(html) {
+        if (!html?.parentElement) return;
         const types = $(".filter-compendium.active", html.parentElement).map((idx, el) => {
             return el.dataset.tab
         }).toArray();
@@ -102,7 +103,7 @@ export class MonksCompendium {
     static _onMatchSearchEntry(types, element) {
         var pack = element.dataset.pack;
         var compendium = game.packs.get(pack);
-        if (!types.includes(compendium.documentName))
+        if (compendium && !types.includes(compendium.documentName))
             element.style.display = "none";
     }
 }

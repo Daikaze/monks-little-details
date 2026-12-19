@@ -5,7 +5,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
     constructor(object, options) {
         super(object, options);
 
-        this.effects = foundry.utils.duplicate(setting("additional-effects"));
+        this.effects = foundry.utils.duplicate(setting("additional-effects") ?? []);
     }
 
     static DEFAULT_OPTIONS = {
@@ -50,12 +50,10 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static async onSubmitDocumentForm(event, form, formData, options = {}) {
         this._update();
-        let data = this.effects.filter(c => !!c.id && !!c.name);
-        game.settings.set('monks-little-details', 'additional-effects', data);
-
-        for (let effect of data)
-            CONFIG.statusEffects[effect.id] = effect;
-
+        const data = MonksLittleDetails.normalizeAdditionalEffects(this.effects);
+        await game.settings.set('monks-little-details', 'additional-effects', data);
+        MonksLittleDetails.syncAdditionalEffects(data);
+        ui.notifications.info("Additional statuses saved. Existing system statuses are preserved.");
         this.submitting = true;
     }
 
@@ -63,11 +61,14 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
         const form = this.form;
         const formData = new foundry.applications.ux.FormDataExtended(form);
 
-        this.effects = Object.values(foundry.utils.expandObject(formData.object)?.effects || {}) || [];
+        const previous = new Map(this.effects.map(effect => [effect.id, effect]));
+        this.effects = Object.values(foundry.utils.expandObject(formData.object)?.effects || {}).map(effect => ({
+            ...previous.get(effect.id), ...effect
+        }));
     }
 
     static resetEffects() {
-        this.effects = game.settings.settings.get('monks-little-details.additional-effects').default;
+        this.effects = foundry.utils.duplicate(game.settings.settings.get('monks-little-details.additional-effects').default);
         this.render(true);
     }
 
@@ -109,6 +110,12 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
 
                     let img = form.find("file-picker[name='img'] > input").val();
                     this._update();
+                    id = String(id ?? "").trim();
+                    name = String(name ?? "").trim();
+                    if (!id || !name || Object.hasOwn(Object.prototype, id) || this.effects.some(effect => effect.id === id)) {
+                        ui.notifications.warn("Enter a unique effect ID and name.");
+                        return;
+                    }
                     this.effects.push({ id, name, img });
                     this.render(true);
                 },
@@ -119,7 +126,8 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static removeEffect(event) {
         this._update();
-        let effectId = event.target.closest('li.effect').dataset.effectId;
+        let effectId = event.target.closest('li.effect')?.dataset.effectId;
+        if (!effectId) return;
         this.effects.findSplice(s => s.id === effectId);
         this.render(true);
     }

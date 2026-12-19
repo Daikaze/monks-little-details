@@ -1,23 +1,17 @@
-import { MonksLittleDetails, log, error, setting, i18n } from '../monks-little-details.js';
-
-export class ModuleWarning extends Application {
-    constructor(object, options = {}) {
-        super(object, options);
-    }
-
-    static get defaultOptions() {
-        return foundry.utils.mergeObject(super.defaultOptions, {
-            id: "module-warning",
-            title: "Module Warning",
-            template: "modules/monks-little-details/templates/module-warning.html",
-            width: 800,
-            height: 'auto'
+export class ModuleWarning {
+    static show() {
+        return foundry.applications.api.DialogV2.prompt({
+            window: { title: "Where have my features gone?" },
+            content: `<p>Some features of Monk's Little Details are now maintained as separate modules:</p>
+                <ul>
+                    <li>Actor sounds — Monk's Sound Enhancements</li>
+                    <li>Bloodsplats — Monk's Bloodsplats</li>
+                    <li>Chat timer — Monk's Chat Timer</li>
+                    <li>Combat marker — Monk's Combat Marker</li>
+                    <li>Combat details — Monk's Combat Details</li>
+                </ul>`,
+            position: { width: 500 },
+            ok: { label: "Close" }
         });
-    }
-
-    activateListeners(html) {
-        super.activateListeners(html);
-        $('.clear', html).bind("click", () => { game.settings.set("monks-little-details", "show-warning", false); this.close(); });
-        $('.just-close', html).bind("click", () => { this.close(); });
     }
 }

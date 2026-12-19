@@ -2,6 +2,23 @@ import { MonksLittleDetails, i18n } from "./monks-little-details.js";
 import { UpdateImages } from "./apps/update-images.js"
 import { EditEffects } from "./apps/edit-effects.js";
 
+export const LEGACY_STATUSES = [
+    { "id": "charmed", "name": "MonksLittleDetails.StatusCharmed", "img": "modules/monks-little-details/icons/smitten.svg" },
+    { "id": "exhausted", "name": "MonksLittleDetails.StatusExhausted", "img": "modules/monks-little-details/icons/oppression.svg" },
+    { "id": "grappled", "name": "MonksLittleDetails.StatusGrappled", "img": "modules/monks-little-details/icons/grab.svg" },
+    { "id": "incapacitated", "name": "MonksLittleDetails.StatusIncapacitated", "img": "modules/monks-little-details/icons/internal-injury.svg" },
+    { "id": "petrified", "name": "MonksLittleDetails.StatusPetrified", "img": "modules/monks-little-details/icons/stone-pile.svg" },
+    { "id": "hasted", "name": "MonksLittleDetails.StatusHasted", "img": "modules/monks-little-details/icons/running-shoe.svg" },
+    { "id": "slowed", "name": "MonksLittleDetails.StatusSlowed", "img": "modules/monks-little-details/icons/turtle.svg" },
+    { "id": "concentration", "name": "MonksLittleDetails.StatusConcentrating", "img": "modules/monks-little-details/icons/beams-aura.svg" },
+    { "id": "rage", "name": "MonksLittleDetails.StatusRage", "img": "modules/monks-little-details/icons/enrage.svg" },
+    { "id": "distracted", "name": "MonksLittleDetails.StatusDistracted", "img": "modules/monks-little-details/icons/distraction.svg" },
+    { "id": "dodging", "name": "MonksLittleDetails.StatusDodging", "img": "modules/monks-little-details/icons/dodging.svg" },
+    { "id": "disengage", "name": "MonksLittleDetails.StatusDisengage", "img": "modules/monks-little-details/icons/journey.svg" },
+    { "id": "cover", "name": "MonksLittleDetails.StatusCover", "img": "modules/monks-little-details/icons/push.svg" },
+    { "id": "turned", "name": "MonksLittleDetails.StatusTurned", "img": "modules/monks-little-details/icons/turned.svg" },
+];
+
 export const registerSettings = function () {
 	// Register any custom module settings here
 	let modulename = "monks-little-details";
@@ -31,7 +48,7 @@ export const registerSettings = function () {
 	game.settings.registerMenu(modulename, 'editEffects', {
 		name: 'Edit Effects',
 		label: 'Edit Effects',
-		hint: 'Edit additional status effects',
+		hint: 'Choose visible conditions and create statuses with Active Effects and Midi-QOL changes.',
 		icon: 'fas fa-align-justify',
 		restricted: true,
 		type: EditEffects
@@ -87,7 +104,9 @@ export const registerSettings = function () {
 		config: true,
 		default: game.system.id == "dnd5e",
 		type: Boolean,
-		requiresReload: true
+		onChange: () => {
+			if (game.ready) MonksLittleDetails.syncAdditionalEffects();
+		}
 	});
 	game.settings.register(modulename, "change-invisible-image", {
 		name: i18n("MonksLittleDetails.change-invisible-image.name"),
@@ -303,25 +322,28 @@ export const registerSettings = function () {
 		choices: dualMonitor
 	});
 
+	game.settings.register(modulename, "basic-conditions", {
+		name: "D&D 5e · Only standard conditions and chosen statuses",
+		hint: "Use Edit Effects to include individual statuses. Turn this off to show the full system list.",
+		scope: "world",
+		config: game.system.id === "dnd5e",
+		default: true,
+		type: Boolean,
+		onChange: () => MonksLittleDetails.refreshStatusHUD()
+	});
+
+	game.settings.register(modulename, "hud-extras", {
+		scope: "world",
+		config: false,
+		default: [],
+		type: Array,
+		onChange: () => MonksLittleDetails.refreshStatusHUD()
+	});
+
 	game.settings.register(modulename, "additional-effects", {
 		scope: "world",
 		config: false,
-		default: game.system.id !== "pf2e" ? [
-			{ "id": "charmed", "name": "MonksLittleDetails.StatusCharmed", "img": "modules/monks-little-details/icons/smitten.svg" },
-			{ "id": "exhausted", "name": "MonksLittleDetails.StatusExhausted", "img": "modules/monks-little-details/icons/oppression.svg" },
-			{ "id": "grappled", "name": "MonksLittleDetails.StatusGrappled", "img": "modules/monks-little-details/icons/grab.svg" },
-			{ "id": "incapacitated", "name": "MonksLittleDetails.StatusIncapacitated", "img": "modules/monks-little-details/icons/internal-injury.svg" },
-			{ "id": "petrified", "name": "MonksLittleDetails.StatusPetrified", "img": "modules/monks-little-details/icons/stone-pile.svg" },
-			{ "id": "hasted", "name": "MonksLittleDetails.StatusHasted", "img": "modules/monks-little-details/icons/running-shoe.svg" },
-			{ "id": "slowed", "name": "MonksLittleDetails.StatusSlowed", "img": "modules/monks-little-details/icons/turtle.svg" },
-			{ "id": "concentration", "name": "MonksLittleDetails.StatusConcentrating", "img": "modules/monks-little-details/icons/beams-aura.svg" },
-			{ "id": "rage", "name": "MonksLittleDetails.StatusRage", "img": "modules/monks-little-details/icons/enrage.svg" },
-			{ "id": "distracted", "name": "MonksLittleDetails.StatusDistracted", "img": "modules/monks-little-details/icons/distraction.svg" },
-			{ "id": "dodging", "name": "MonksLittleDetails.StatusDodging", "img": "modules/monks-little-details/icons/dodging.svg" },
-			{ "id": "disengage", "name": "MonksLittleDetails.StatusDisengage", "img": "modules/monks-little-details/icons/journey.svg" },
-			{ "id": "cover", "name": "MonksLittleDetails.StatusCover", "img": "modules/monks-little-details/icons/push.svg" },
-			{ "id": "turned", "name": "MonksLittleDetails.StatusTurned", "img": "modules/monks-little-details/icons/turned.svg" },
-		] : [],
+		default: ["dnd5e", "pf2e"].includes(game.system.id) ? [] : LEGACY_STATUSES,
 		type: Array,
 		onChange: (value) => {
 			if (game.ready) MonksLittleDetails.syncAdditionalEffects(value);

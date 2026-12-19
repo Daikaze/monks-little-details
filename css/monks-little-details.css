@@ -291,6 +291,137 @@ body.illandril-token-hud-scale--hud-button-scale #token-hud.monks-little-details
     opacity: 1;
 }
 
+/* D&D 5e uses content-sized tracks. The clear action occupies the first row
+   inside the panel, including when effects are sorted down each column. */
+#token-hud.monks-little-details .status-effects.mld-status-grid {
+    --mld-icon: 24px;
+    box-sizing: border-box;
+    width: min(calc(var(--mld-columns) * 158px + 12px), 94vw) !important;
+    min-width: 0;
+    height: max-content !important;
+    min-height: 0;
+    max-height: 72vh;
+    padding: 6px;
+    grid-template-columns: repeat(var(--mld-columns), minmax(0, 1fr)) !important;
+    grid-template-rows: repeat(var(--mld-rows), minmax(var(--mld-icon), max-content)) !important;
+    grid-auto-rows: minmax(var(--mld-icon), max-content);
+    grid-auto-flow: var(--mld-flow, row);
+    align-content: start;
+    align-items: stretch;
+    justify-items: stretch;
+    gap: 3px 6px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-size: 15px;
+    line-height: 1.15;
+    background: var(--control-bg-color, rgba(28, 27, 35, .94));
+    color: var(--control-icon-color, #eee);
+}
+
+#hud.theme-light #token-hud.monks-little-details .status-effects.mld-status-grid {
+    background: var(--control-bg-color, rgba(246, 244, 238, .96));
+    color: var(--control-icon-color, #232326);
+}
+
+body.illandril-token-hud-scale--hud-button-scale #token-hud.monks-little-details .status-effects.mld-status-grid {
+    --mld-icon: 36px;
+}
+
+#token-hud.monks-little-details .mld-status-grid .clear-all {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: static;
+    justify-self: end;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 2px 6px;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border-radius: 4px;
+}
+
+#token-hud.monks-little-details .mld-status-grid .effect-container,
+#token-hud.monks-little-details .mld-status-grid > .effect-control {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--mld-icon);
+    padding: 0;
+    margin: 0;
+    border-radius: 4px;
+    line-height: 1.15;
+    font-size: inherit;
+    color: inherit;
+    opacity: 1;
+    white-space: normal;
+    text-align: left;
+}
+
+#token-hud.monks-little-details .mld-status-grid .effect-container:hover,
+#token-hud.monks-little-details .mld-status-grid .clear-all:hover {
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+#token-hud.monks-little-details .mld-status-grid .effect-container img {
+    display: block;
+    box-sizing: border-box;
+    width: var(--mld-icon);
+    height: var(--mld-icon);
+    object-fit: contain;
+    margin: 0;
+    padding: 1px;
+    flex: none;
+    opacity: .85;
+}
+
+/* Keep the original Foundry image as the click and right-click target over the whole label. */
+#token-hud.monks-little-details .mld-status-grid .effect-container:not(.mld-with-button) > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-position: left center;
+    padding-right: calc(100% - var(--mld-icon));
+    z-index: 1;
+}
+
+#token-hud.monks-little-details .mld-status-grid .effect-container .effect-name {
+    display: block;
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 3px 2px 3px calc(var(--mld-icon) + 4px);
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    color: inherit;
+    opacity: 1;
+    line-height: 1.15;
+}
+
+#token-hud.monks-little-details .mld-status-grid .effect-container.mld-with-button .effect-name {
+    padding-left: 4px;
+}
+
+#token-hud.monks-little-details .mld-status-grid .effect-control.active .effect-name,
+#token-hud.monks-little-details .mld-status-grid .effect-container img.active + .effect-name {
+    font-weight: bold;
+    color: var(--color-warm-1, #ffb35a);
+}
+
+#token-hud.monks-little-details.highlight-image .mld-status-grid > .effect-control.active {
+    filter: none;
+    background-color: color-mix(in srgb, var(--color-warm-1, #ffb35a) 18%, transparent);
+}
+
+
 .package-list .package .package-metadata .tag {
     padding: 0px 4px;
     border: 1px solid #2e6da4;
@@ -499,159 +630,6 @@ body.change-chat .chat-sidebar .chat-scroll.scrolled {
     text-align: center;
 }
 
-.monks-little-details.edit-effects .items-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    color: rgb(122, 121, 113);
-    overflow-y: hidden;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-}
-
-.monks-little-details.edit-effects .items-list .item-list {
-    overflow-y: auto;
-    /*height: 100%;*/
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    scrollbar-width: thin;
-}
-
-.monks-little-details.edit-effects .items-list .item-list ul {
-    margin: 0px;
-    padding: 0 0 0 5px;
-}
-
-.monks-little-details.edit-effects .items-list .item-header {
-    font-family: 'Modesto Condensed', 'Palatino Linotype', serif;
-    font-size: var(--font-size-14);
-    text-align: center;
-    height: 29px;
-    margin: 2px 0;
-    margin-left: 1px;
-    padding: 0;
-    align-items: center;
-    background: rgba(0, 0, 0, 0.05);
-    border: 2px groove rgb(201, 199, 184);
-    font-weight: bold;
-}
-
-.monks-little-details.edit-effects .items-list .item-list .item-header {
-    margin-left: 4px;
-}
-
-.monks-little-details.edit-effects .items-list .item-header h3 {
-    padding-left: 5px;
-    font-family: 'Modesto Condensed', 'Palatino Linotype', serif;
-    font-weight: 700;
-    text-align: left;
-    font-size: var(--font-size-16);
-    margin-bottom: 1px;
-}
-
-.monks-little-details.edit-effects .items-list .item-detail {
-    flex: 0 0 80px;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-}
-
-.monks-little-details.edit-effects .items-list .item-controls {
-    flex: 0 0 24px;
-    justify-content: space-between;
-    align-items: center;
-    margin-left: 8px;
-}
-
-.monks-little-details.edit-effects .items-list .item-controls[buttons="2"] {
-    flex: 0 0 48px;
-}
-
-.monks-little-details.edit-effects .items-list .item-header .item-controls {
-    justify-content: center;
-}
-
-.monks-little-details.edit-effects .items-list .item-controls *:disabled {
-    cursor: no-drop;
-}
-
-.monks-little-details.edit-effects .items-list .item-controls a {
-    font-size: var(--font-size-12);
-    text-align: center;
-    padding: 0px;
-    margin: 0px;
-}
-
-.monks-little-details.edit-effects .items-list .item-header .item-control {
-    font-size: var(--font-size-12);
-    text-align: center;
-    padding: 0px;
-    margin: 0px;
-    margin-right: 2px;
-    width: 22px;
-    flex: 0 0 22px;
-    height: 22px;
-    border-radius: 2px;
-    border: 1px solid rgb(192, 192, 192);
-    background: rgba(255, 255, 255, 0.4);
-    line-height: 22px;
-}
-
-.monks-little-details.edit-effects .items-list .item-header .item-control.text {
-    width: fit-content;
-    white-space: nowrap;
-    padding: 0px 5px;
-}
-
-.monks-little-details.edit-effects .items-list .item {
-    align-items: center;
-    padding: 0 2px;
-    border-bottom: 1px solid rgb(201, 199, 184);
-}
-
-.monks-little-details.edit-effects .items-list .item:last-child {
-    border-bottom: none;
-}
-
-.monks-little-details.edit-effects .items-list .item-name {
-    flex: 2;
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: var(--font-size-14);
-    text-align: left;
-    align-items: center;
-}
-
-.monks-little-details.edit-effects .items-list .item-name h3,
-.monks-little-details.edit-effects .items-list .item-name h4 {
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.monks-little-details.edit-effects .items-list .item .item-name {
-    color: rgb(25, 24, 19);
-}
-
-.monks-little-details.edit-effects .items-list.alternate-rows li:nth-child(even) {
-    background-color: rgba(255, 255, 255, 0.3);
-}
-
-.monks-little-details.edit-effects .items-list .item input {
-    border-color: transparent;
-}
-
-.monks-little-details.edit-effects .items-list .item input:hover {
-    border-color: unset;
-}
-
 #sidebar .compendium-sidebar .compendium-shortcut-links .item.disabled {
     color: var(--color-text-dark-inactive);
     cursor: default;
@@ -731,36 +709,113 @@ textarea[name="command"] {
     background: var(--color-warm-2);
 }
 
-.monks-little-details.edit-effects .effects header,
-.monks-little-details.edit-effects .effects ol {
-    align-items: center;
-    display: grid;
-    gap: 0.25rem;
-    grid-template-columns: 11% 35% 50% 4%;
-    margin: 0;
-    padding: 2px;
-    position: relative;
-    text-align: left;
+#edit-effects.monks-little-details {
+    max-width: 96vw;
+    max-height: 92vh;
 }
 
-.monks-little-details.edit-effects .effects header {
-    gap: 0.1rem;
-}
-
-.monks-little-details.edit-effects .effects ol li {
-    display: contents;
-}
-
-.monks-little-details.edit-effects .effects .controls {
-    text-align: right;
-}
-
-#add-effect-dialog section {
+#edit-effects .mld-editor {
     display: flex;
-    gap: 0.5rem;
     flex-direction: column;
-    flex-wrap: nowrap;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
 }
+
+#edit-effects .mld-scroll {
+    overflow: auto;
+    flex: 1;
+    min-height: 0;
+    padding-right: 5px;
+}
+
+#edit-effects .mld-heading, #edit-effects .sheet-footer,
+#edit-effects .mld-picker, #edit-effects .mld-options label,
+#edit-effects .mld-heading label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#edit-effects .mld-heading, #edit-effects .sheet-footer {
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+#edit-effects .mld-editor button {
+    width: auto;
+    flex: none;
+}
+
+#edit-effects .mld-heading span, #edit-effects summary small {
+    font-size: .9em;
+    opacity: .8;
+}
+
+#edit-effects .mld-editor details {
+    border: 1px solid var(--color-border-light-2, #7778);
+    padding: 10px 12px;
+    margin: 0 0 8px;
+    border-radius: 6px;
+}
+
+#edit-effects .mld-editor summary {
+    cursor: pointer;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#edit-effects .mld-editor img {
+    display: inline-block;
+    border: none;
+    vertical-align: middle;
+    object-fit: contain;
+    margin-right: 4px;
+}
+
+#edit-effects .mld-options {
+    display: grid;
+    gap: 6px;
+    margin-block: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+#edit-effects .effects-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#edit-effects .mld-empty { text-align: center; padding: 32px 8px; }
+#edit-effects .mld-line, #edit-effects .mld-rule {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 8px;
+    align-items: end;
+    margin-block: 10px;
+}
+
+#edit-effects .mld-editor :is(fieldset, label, input, select, file-picker) { min-width: 0; }
+#edit-effects .mld-line label { display: grid; gap: 4px; }
+#edit-effects .mld-time { grid-template-columns: 2fr 1fr auto; }
+#edit-effects .mld-time:has(select option[value="unlimited"]:checked) label:nth-child(2) { visibility: hidden; }
+#edit-effects .mld-rule {
+    grid-template-columns: minmax(0, 3fr) minmax(96px, 1fr) minmax(60px, 1.1fr) 64px 32px;
+    margin-block: 5px;
+    align-items: center;
+}
+#edit-effects .mld-rule-head { font-size: .9em; }
+#edit-effects .mld-picker { margin-top: 12px; }
+#edit-effects .mld-picker select, #edit-effects .sheet-footer .hint { flex: 1; }
+#edit-effects .mld-editor .hint { margin-block: 5px; }
+@media (max-width: 630px) {
+    #edit-effects .mld-line, #edit-effects .mld-rule { grid-template-columns: 1fr 1fr; }
+    #edit-effects .mld-rule input:first-child { grid-column: 1 / -1; }
+    #edit-effects .mld-rule-head { display: none; }
+}
+
 
 .compendium-shortcut-links {
     gap: 0.5rem;

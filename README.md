@@ -29,10 +29,20 @@ Scene Compendium
 
 Also added changes to the chat sidebar so that it doesn't have a transparent background.  This can be really distracting if you're moving around the map and the chat sidebar is open.  Now it has a solid background so you can see the text more clearly.
 
-### Altered Status Effects
-I can never remember what the icons stand for.  So you can now see the text along side the images, and have them sorted either in rows or in columns.  This makes finding them a lot easier.  Also a clear all button has been added in case you want to get rid of all the statuses quickly.  And each item is highlighted in bold orange so it's easier at a glance to see what's been selected.  And added some more of the standard statuses you might encounter in a 5e game.
+### D&D 5e conditions and custom Active Effects
 
-![monks-little-details](/screenshots/TokenHUDUpdates.webp)
+Version 14.04 starts with the 15 standard D&D conditions on the token HUD. The GM can open **Configure Settings → Monk's Little Details → Edit Effects** and expand **Show more statuses on the token HUD** to include individual entries such as Dead or Concentrating. Turn off **Only standard conditions and chosen statuses** in module settings to see the full system list. Filtering the HUD leaves actor effects and system definitions in place.
+
+**Create a status**
+
+1. Select **Add Status**, enter a name and choose an icon. Leave the ID blank to generate one. IDs must be unique.
+2. Select a first change or choose it later. Expand the new row to set a duration, add more changes or enter a custom key beginning with `system.` or `flags.`.
+3. Select **Save Changes**, reopen the token HUD and click the new status. Foundry creates the actor's Active Effect from the status definition. Clicking again uses the normal status toggle. To update an effect already on an actor, remove it and apply it again.
+4. To keep a purely visual status, leave the change list empty. Removing a status from the editor leaves existing actor effects untouched. Use the actor's Effects tab to manage those copies.
+
+**Crippled example** — Choose **Walking speed × 0.5** as the first change. Under **Midi-QOL · Disadvantage**, select **Dexterity saves**, click **Add Change** and set the duration to **3 rounds**. Save and apply the status. Verify the walking speed, the roll mode of a Dexterity saving throw, and restoration when the status is toggled off.
+
+Midi-QOL rules use Custom mode with a default value of 1. Enable a compatible Midi-QOL installation and its dependencies for automated rolls. Standard D&D changes use Foundry Active Effects. Foundry and the installed automation modules handle duration and expiry.
 
 ### Changed the invisible image
 Changed the invisible icon from the standard Masked Man image to one that more closely resembles a 5e graphic.

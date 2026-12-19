@@ -1,44 +1,83 @@
-<div>
-    <div class="effects">
-        <header>
-            <div class="code">{{localize 'MonksLittleDetails.Code'}}</div>
-            <div class="name">{{localize 'MonksLittleDetails.Name'}}</div>
-            <div class="filename">{{localize 'MonksLittleDetails.FileName'}}</div>
-
-            <div class="controls">
-                <a data-action="addEffect"><i class="fa-regular fa-square-plus"></i></a>
+<div class="mld-editor">
+    <div class="mld-heading">
+        <label><input type="checkbox" data-enable-custom {{#if enabled}}checked{{/if}}> Enable custom statuses</label>
+        {{#if dnd}}
+        <span><i class="fa-solid {{#if midi}}fa-circle-check{{else}}fa-circle-minus{{/if}}"></i> Midi-QOL {{#if midi}}active{{else}}inactive{{/if}}</span>
+        <span>DAE {{#if dae}}active{{else}}inactive{{/if}}</span>
+        {{/if}}
+        <button type="button" data-action="addEffect"><i class="fa-solid fa-plus"></i> Add Status</button>
+    </div>
+    <div class="mld-scroll scrollable">
+        {{#if dnd}}
+        {{#if restrictedHUD}}
+        <details class="mld-extras" {{#if optionsExpanded}}open{{/if}}>
+            <summary>Show more statuses on the token HUD</summary>
+            <p class="hint">The 15 standard D&amp;D conditions are always available. Select any extras you want to show.</p>
+            <div class="mld-options">
+                {{#each extras as |extra|}}
+                <label><input type="checkbox" data-extra-id="{{extra.id}}" {{#if extra.selected}}checked{{/if}}>
+                    <img alt="" src="{{extra.img}}" width="20" height="20"> {{extra.name}}</label>
+                {{/each}}
             </div>
-        </header>
-
-        <ol class="scrollable effects-list" data-effects>
-            {{#each effects as |effect i|}}
-            <li class="effect" data-index="{{i}}" data-effect-id="{{effect.id}}">
-                <div class="code">
-                    <input type="text" readonly name="{{concat "effects." i ".id"}}" value="{{effect.id}}" />
-                </div>
-
-                <div class="code">
-                    <input type="text" name="{{concat "effects." i ".name"}}" value="{{effect.name}}" data-action="updateEffect"/>
-                </div>
-
-                <div class="filename">
-                    <file-picker type="imagevideo" name="{{concat "effects." i ".img"}}" value="{{effect.img}}"></file-picker>
-                </div>
-
-                <div class="controls">
-                    <a data-action="deleteEffect" data-tooltip="Delete Effect"><i class="fas fa-trash"></i></a>
-                </div>
-            </li>
+            <button type="button" data-action="clearExtras">Hide all extras</button>
+        </details>
+        {{else}}<p class="hint">The full system list is visible. Enable “Only standard conditions and chosen statuses” in module settings to filter it.</p>{{/if}}
+        {{/if}}
+        <ol class="effects-list">
+        {{#each effects as |effect i|}}
+            <li class="effect" data-effect-id="{{effect.id}}">
+                <details {{#if effect.open}}open{{/if}}>
+                    <summary><img src="{{effect.img}}" alt="" width="24" height="24">
+                        <strong>{{effect.name}}</strong> <small>{{effect.id}} · {{effect.changes.length}} changes</small>
+                    </summary>
+                    {{#if effect.conflict}}<p class="hint">This ID is already registered. The existing status takes precedence.</p>{{/if}}
+                    <input type="hidden" name="effects.{{i}}.id" value="{{effect.id}}">
+                    <div class="mld-line">
+                        <label>Name <input type="text" name="effects.{{i}}.name" value="{{effect.name}}"></label>
+                        <label>Icon <file-picker type="image" name="effects.{{i}}.img" value="{{effect.img}}"></file-picker></label>
+                    </div>
+                    <div class="mld-line mld-time">
+                        <label>Duration <select name="effects.{{i}}.unit">{{selectOptions @root.units selected=effect.unit}}</select></label>
+                        <label>Amount <input type="number" step="1" name="effects.{{i}}.amount" value="{{effect.amount}}"></label>
+                        <button type="button" data-action="deleteEffect"><i class="fa-solid fa-trash"></i> Remove status</button>
+                    </div>
+                    <fieldset>
+                        <legend>Active Effect changes</legend>
+                        {{#if effect.changes.length}}
+                        <div class="mld-rule mld-rule-head"><span>Attribute key</span><span>Mode</span><span>Value</span><span>Priority</span></div>
+                        {{#each effect.changes as |rule j|}}
+                        <div class="mld-rule">
+                            <input type="text" aria-label="Attribute key" name="effects.{{i}}.changes.{{j}}.key" value="{{rule.key}}" placeholder="flags.midi-qol.disadvantage.attack.all">
+                            <select aria-label="Mode" name="effects.{{i}}.changes.{{j}}.type">{{selectOptions @root.modes selected=rule.type}}</select>
+                            <input type="text" aria-label="Value" name="effects.{{i}}.changes.{{j}}.value" value="{{rule.value}}">
+                            <input type="number" aria-label="Priority" name="effects.{{i}}.changes.{{j}}.priority" value="{{rule.priority}}" placeholder="Auto">
+                            <button type="button" aria-label="Remove change" data-action="removeChange" data-index="{{j}}"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                        {{/each}}
+                        {{else}}<p class="hint">This status currently shows only an icon. Add a change below to give it a mechanical effect.</p>{{/if}}
+                        <div class="mld-picker">
+                            <select data-preset aria-label="Choose a change">
+                                <option value="">Custom key</option>
+                                {{#each @root.groups as |group|}}
+                <optgroup label="{{group.name}}">
+                    {{#each group.rules as |rule|}}<option value="{{rule.index}}">{{rule.label}}</option>{{/each}}
+                </optgroup>
             {{/each}}
+                            </select>
+                            <button type="button" data-action="addChange"><i class="fa-solid fa-plus"></i> Add Change</button>
+                        </div>
+                        <p class="hint">Midi-QOL flags use Custom mode automatically. Use 1 for an unconditional bonus or penalty.</p>
+                    </fieldset>
+                </details>
+            </li>
+        {{else}}
+            <li class="mld-empty"><strong>No custom statuses yet</strong>
+                <p>Choose Add Status to create your first Active Effect.</p></li>
+        {{/each}}
         </ol>
     </div>
-    <footer class="sheet-footer flexrow" style="flex-grow:0;">
-        <button type="button" name="reset" data-action="reset">
-            <i class="fas fa-undo"></i> {{localize 'MonksLittleDetails.ResetDefaults'}}
-        </button>
-        <button type="submit" name="submit" data-action="submit">
-            <i class="far fa-save"></i> {{localize 'MonksLittleDetails.SaveChanges'}}
-        </button>
+    <footer class="sheet-footer">
+        <p class="hint">Changes apply the next time a status is added. Reapply it to update existing effects.</p>
+        <button type="submit"><i class="fa-solid fa-floppy-disk"></i> {{localize 'MonksLittleDetails.SaveChanges'}}</button>
     </footer>
 </div>
-

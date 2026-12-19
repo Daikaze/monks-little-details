@@ -1,4 +1,5 @@
-import { registerSettings } from "./settings.js";
+import { registerSettings, LEGACY_STATUSES } from "./settings.js";
+import { activeStatus, userStatuses } from "./js/status-rules.js";
 import { MMCQ } from "./quantize.js";
 import { UpdateImages } from "./apps/update-images.js";
 import { HUDChanges } from "./js/hud-changes.js";
@@ -79,6 +80,16 @@ export class MonksLittleDetails {
         return Object.hasOwn(registry, id) ? registry[id] : undefined;
     }
 
+    static customStatuses(rows = setting("additional-effects")) {
+        const entries = game.system.id === "dnd5e" ? userStatuses(rows, LEGACY_STATUSES) : rows;
+        return this.normalizeAdditionalEffects(entries);
+    }
+
+    static refreshStatusHUD() {
+        const hud = globalThis.canvas?.hud?.token;
+        if (game.ready && hud?.rendered && hud.object) hud.render({ force: false });
+    }
+
     static syncAdditionalEffects(effects = setting("additional-effects")) {
         const registry = CONFIG.statusEffects;
         if (!registry) return;
@@ -91,13 +102,20 @@ export class MonksLittleDetails {
             } else if (registry[id] === effect) delete registry[id];
         }
         this._addedStatuses.clear();
-        if (!this.canDo("add-extra-statuses") || !setting("add-extra-statuses")) return;
-        for (const effect of this.normalizeAdditionalEffects(effects)) {
-            if (this.statusConfig(effect.id) !== undefined) continue;
-            if (isList) registry.push(effect);
-            else registry[effect.id] = effect;
-            this._addedStatuses.set(effect.id, effect);
+        if (this.canDo("add-extra-statuses") && setting("add-extra-statuses")) {
+            for (const row of this.customStatuses(effects)) {
+                if (this.statusConfig(row.id) !== undefined) continue;
+                try {
+                    const effect = activeStatus(row);
+                    if (isList) registry.push(effect);
+                    else registry[effect.id] = effect;
+                    this._addedStatuses.set(effect.id, effect);
+                } catch (error) {
+                    console.warn("monks-little-details | Invalid custom status", row.id, error);
+                }
+            }
         }
+        this.refreshStatusHUD();
     }
 
     static getImagePath(document) {
@@ -207,7 +225,7 @@ export class MonksLittleDetails {
             }
         }*/
 
-        if (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud"))
+        if (game.system.id === "dnd5e" || (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud")))
             HUDChanges.init();
 
         let releaseAll = function (wrapped, ...args) {

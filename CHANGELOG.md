@@ -1,3 +1,11 @@
+# Version 14.04 — D&D 5e status editor
+
+- Start with 15 standard conditions and let the GM choose additional HUD entries without deleting system effects.
+- Stop adding the old preset rows in D&D 5e. Keep the GM's own definitions.
+- Add a GM editor for icons, durations, multiple Active Effect changes, Midi-QOL presets and custom attribute keys.
+- Fit the HUD to the visible conditions, wrap long labels, and include Clear All within the panel.
+- Add regression tests for HUD filtering, status registration, user data and change validation.
+
 # Version 14.03 — Daikaze maintenance update
 
 - Register and edit additional statuses in both list and keyed registries while keeping system and third-party statuses intact.

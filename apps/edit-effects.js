@@ -1,12 +1,11 @@
+import { bindEffectKeys, readEffectKey } from "../js/key-input.js";
 import { MonksLittleDetails as M, setting, i18n } from "../monks-little-details.js";
 import {
-    BASIC_CONDITIONS, CHANGE_TYPES, UNITS, FALLBACK_ICON, changeType, prepareStatus, ruleGroups, validId
+    BASIC_CONDITIONS, CHANGE_TYPES, UNITS, FALLBACK_ICON, changeType, prepareStatus, validId
 } from "../js/status-rules.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const MODULE = "monks-little-details";
-const PRESETS = ruleGroups();
-const RULES = PRESETS.flatMap(group => group.rules);
 
 function optionalStatuses() {
     return Object.entries(CONFIG.statusEffects ?? {}).flatMap(([key, status]) => {
@@ -15,19 +14,6 @@ function optionalStatuses() {
         const name = i18n(status.name || status.label || id);
         return [{ id, name, img: status.img || status.icon || FALLBACK_ICON }];
     }).sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
-}
-
-function newRule(index) {
-    if (index === "" || index == null) return { key: "", type: "custom", value: "1" };
-    const { key, type, value } = RULES[Number(index)];
-    return { key, type, value };
-}
-
-function groupsForForm() {
-    return PRESETS.map(group => ({
-        name: group.name,
-        rules: group.rules.map(rule => ({ label: rule.label, index: RULES.indexOf(rule) }))
-    }));
 }
 
 export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -78,7 +64,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
             midi: !!game.modules.get("midi-qol")?.active,
             dae: !!game.modules.get("dae")?.active,
             extras: dnd ? optionalStatuses().map(entry => ({ ...entry, selected: this.extras.has(entry.id) })) : [],
-            units: UNITS, modes: CHANGE_TYPES, groups: groupsForForm(),
+            units: UNITS, modes: CHANGE_TYPES,
             effects: this.effects.map(row => ({
                 ...row, open: this.expanded.has(row.id), img: row.img || FALLBACK_ICON,
                 unit: row.duration?.units || "unlimited",
@@ -87,6 +73,11 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                 conflict: !!M.statusConfig(row.id) && !M._addedStatuses.has(row.id)
             }))
         });
+    }
+
+    _onRender(context, options) {
+        super._onRender(context, options);
+        bindEffectKeys(this.form);
     }
 
     // Snapshot the complete draft before adding or removing anything, including closed rows.
@@ -152,10 +143,11 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static async addEffect() {
         const content = await foundry.applications.handlebars.renderTemplate(
-            "modules/monks-little-details/templates/add-effect.hbs", { groups: groupsForForm() }
+            "modules/monks-little-details/templates/add-effect.hbs", {}
         );
         const draft = await foundry.applications.api.DialogV2.prompt({
-            window: { title: "New status" }, position: { width: 470 }, content, rejectClose: false,
+            window: { title: "New status" }, position: { width: 520 }, content, rejectClose: false,
+            render: (_event, dialog) => bindEffectKeys(dialog.element),
             ok: {
                 label: "Add status", icon: "fa-solid fa-plus",
                 callback: (event, button) => {
@@ -163,9 +155,9 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                     const name = field("name");
                     const generated = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
                     const id = field("id") || generated || "mld-" + foundry.utils.randomID(10);
-                    const preset = field("preset");
+                    const first = readEffectKey(button.form.querySelector("[data-mld-key]"));
                     return { id, name, img: field("img") || FALLBACK_ICON,
-                        changes: preset === "none" ? [] : [newRule(preset)] };
+                        changes: first.key ? [first] : [] };
                 }
             }
         });
@@ -196,11 +188,11 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
 
     static addChange(event, target) {
         const item = (target ?? event.target).closest("li.effect");
-        const preset = item.querySelector("[data-preset]").value;
+        const rule = readEffectKey(item.querySelector("[data-new-change]"));
         this._update();
         const row = this.effects.find(entry => entry.id === item.dataset.effectId);
         if (!row) return;
-        (row.changes ??= []).push(newRule(preset));
+        (row.changes ??= []).push(rule);
         this.expanded.add(row.id);
         this.render({ force: true });
     }

@@ -38,12 +38,15 @@ export function userStatuses(rows, legacyDefaults) {
         && legacyDefaults.some(old => old.id === row.id && old.img === row.img && old.name === row.name)));
 }
 
+export function validKey(key) {
+    return typeof key === "string" && /^(system|flags|ATL)\.[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(key)
+        && !key.split(".").some(part => UNSAFE_PART.has(part)) && key !== "flags.midi-qol";
+}
+
 export function prepareRule(raw) {
     const key = String(raw.key ?? "").trim();
     const value = String(raw.value ?? "").trim();
-    if (!/^(system|flags)\.[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(key)
-        || key.split(".").some(part => UNSAFE_PART.has(part)) || key === "flags.midi-qol")
-        throw new Error("Enter a field path starting with system. or flags.");
+    if (!validKey(key)) throw new Error("Enter a field path starting with system., flags. or ATL.");
     if (!value) throw new Error("Each change needs a value.");
     const type = changeType({ ...raw, key });
     if (!Object.hasOwn(CHANGE_TYPES, type)) throw new Error("Choose a supported change mode.");

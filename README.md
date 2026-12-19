@@ -36,11 +36,12 @@ Version 14.04 starts with the 15 standard D&D conditions on the token HUD. The G
 **Create a status**
 
 1. Select **Add Status**, enter a name and choose an icon. Leave the ID blank to generate one. IDs must be unique.
-2. Select a first change or choose it later. Expand the new row to set a duration, add more changes or enter a custom key beginning with `system.` or `flags.`.
-3. Select **Save Changes**, reopen the token HUD and click the new status. Foundry creates the actor's Active Effect from the status definition. Clicking again uses the normal status toggle. To update an effect already on an actor, remove it and apply it again.
-4. To keep a purely visual status, leave the change list empty. Removing a status from the editor leaves existing actor effects untouched. Use the actor's Effects tab to manage those copies.
+2. Type into **First change** to search for an effect key, or paste a full key. Search by fragments in any order, such as `midi dis dex`. Click a match, or use the arrow keys and press Enter or Tab. Escape hides the suggestions without changing your input. You can also leave the field blank.
+3. In **Edit Effects**, type another key and click **Add Change**. Existing key fields support the same search. Choose **Full Browser** to browse the available entries or **Descriptions** to switch labels on and off. Standard keys are included locally. Available DAE specs, Midi-QOL flags, system fields and existing effects can extend this list. You can enter a valid `flags.`, `system.` or `ATL.` key even if no suggestion matches. The appropriate module must support the key.
+4. Select **Save Changes**, reopen the token HUD and click the new status. Foundry creates the actor's Active Effect from the status definition. Clicking again uses the normal status toggle. To update an effect already on an actor, remove it and apply it again.
+5. To keep a purely visual status, leave the change list empty. Removing a status from the editor leaves existing actor effects untouched. Use the actor's Effects tab to manage those copies.
 
-**Crippled example** — Choose **Walking speed × 0.5** as the first change. Under **Midi-QOL · Disadvantage**, select **Dexterity saves**, click **Add Change** and set the duration to **3 rounds**. Save and apply the status. Verify the walking speed, the roll mode of a Dexterity saving throw, and restoration when the status is toggled off.
+**Crippled example** — Search for `walking speed` and select **Walking speed × 0.5**. Type `midi dis dex`, select `flags.midi-qol.disadvantage.save.dex`, click **Add Change** and set the duration to **3 rounds**. Save and apply the status. Verify the walking speed, the roll mode of a Dexterity saving throw, and restoration when the status is toggled off.
 
 Midi-QOL rules use Custom mode with a default value of 1. Enable a compatible Midi-QOL installation and its dependencies for automated rolls. Standard D&D changes use Foundry Active Effects. Foundry and the installed automation modules handle duration and expiry.
 

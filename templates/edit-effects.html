@@ -47,7 +47,7 @@
                         <div class="mld-rule mld-rule-head"><span>Attribute key</span><span>Mode</span><span>Value</span><span>Priority</span></div>
                         {{#each effect.changes as |rule j|}}
                         <div class="mld-rule">
-                            <input type="text" aria-label="Attribute key" name="effects.{{i}}.changes.{{j}}.key" value="{{rule.key}}" placeholder="flags.midi-qol.disadvantage.attack.all">
+                            <input type="text" data-mld-key autocomplete="off" spellcheck="false" aria-label="Attribute key" name="effects.{{i}}.changes.{{j}}.key" value="{{rule.key}}" placeholder="flags.midi-qol.disadvantage.attack.all">
                             <select aria-label="Mode" name="effects.{{i}}.changes.{{j}}.type">{{selectOptions @root.modes selected=rule.type}}</select>
                             <input type="text" aria-label="Value" name="effects.{{i}}.changes.{{j}}.value" value="{{rule.value}}">
                             <input type="number" aria-label="Priority" name="effects.{{i}}.changes.{{j}}.priority" value="{{rule.priority}}" placeholder="Auto">
@@ -56,14 +56,8 @@
                         {{/each}}
                         {{else}}<p class="hint">This status currently shows only an icon. Add a change below to give it a mechanical effect.</p>{{/if}}
                         <div class="mld-picker">
-                            <select data-preset aria-label="Choose a change">
-                                <option value="">Custom key</option>
-                                {{#each @root.groups as |group|}}
-                <optgroup label="{{group.name}}">
-                    {{#each group.rules as |rule|}}<option value="{{rule.index}}">{{rule.label}}</option>{{/each}}
-                </optgroup>
-            {{/each}}
-                            </select>
+                            <input type="text" data-mld-key data-new-change autocomplete="off" spellcheck="false"
+                                   aria-label="New effect key" placeholder="Search or type an effect key…">
                             <button type="button" data-action="addChange"><i class="fa-solid fa-plus"></i> Add Change</button>
                         </div>
                         <p class="hint">Midi-QOL flags use Custom mode automatically. Use 1 for an unconditional bonus or penalty.</p>

@@ -9,14 +9,8 @@
         <file-picker name="img" type="image" value="icons/svg/aura.svg"></file-picker>
     </div></div>
     <div class="form-group"><label for="mld-first-change">First change</label><div class="form-fields">
-        <select id="mld-first-change" name="preset">
-            <option value="none">Choose later</option>
-            {{#each groups as |group|}}
-                <optgroup label="{{group.name}}">
-                    {{#each group.rules as |rule|}}<option value="{{rule.index}}">{{rule.label}}</option>{{/each}}
-                </optgroup>
-            {{/each}}
-        </select>
+        <input id="mld-first-change" type="text" name="effectKey" data-mld-key autocomplete="off" spellcheck="false"
+               placeholder="Search or type an effect key…">
     </div></div>
-    <p class="hint">You can combine changes and set the duration in Edit Effects.</p>
+    <p class="hint">Try “midi save dex” or paste a full key. Leave blank to add changes later.</p>
 </section>

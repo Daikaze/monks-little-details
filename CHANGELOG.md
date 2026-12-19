@@ -1,3 +1,10 @@
+# Version 14.05 — Effect key autocomplete
+
+- Replace both preset selectors with editable search fields. Existing change keys support autocomplete too.
+- Search by key fragments or description, use keyboard navigation, or browse the full list.
+- Retain the previous presets and accept manually typed keys, including ATL paths.
+- Include additional fields when exposed by the system, active modules and selected token.
+
 # Version 14.04 — D&D 5e status editor
 
 - Start with 15 standard conditions and let the GM choose additional HUD entries without deleting system effects.

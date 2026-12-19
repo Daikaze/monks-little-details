@@ -808,7 +808,7 @@ textarea[name="command"] {
 }
 #edit-effects .mld-rule-head { font-size: .9em; }
 #edit-effects .mld-picker { margin-top: 12px; }
-#edit-effects .mld-picker select, #edit-effects .sheet-footer .hint { flex: 1; }
+#edit-effects .sheet-footer .hint { flex: 1; }
 #edit-effects .mld-editor .hint { margin-block: 5px; }
 @media (max-width: 630px) {
     #edit-effects .mld-line, #edit-effects .mld-rule { grid-template-columns: 1fr 1fr; }
@@ -831,4 +831,82 @@ textarea[name="command"] {
 
 .directory-item.mld-filtered-out {
     display: none !important;
+}
+
+/* Top-layer completion list stays inside the Foundry theme and above scrollable forms. */
+.mld-suggestions[popover] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 4px;
+    box-sizing: border-box;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    z-index: 100000;
+    background: var(--color-bg, var(--color-cool-5, #24232b));
+    color: var(--color-text-primary, #eee);
+    border: 1px solid var(--color-border-light-2, #777);
+    border-radius: 5px;
+    box-shadow: 0 3px 12px #0005;
+    font: 14px/1.3 var(--font-primary, sans-serif);
+}
+
+.theme-light .mld-suggestions[popover] {
+    background: var(--color-light-2, #f3efe3);
+    color: var(--color-dark-2, #252321);
+}
+
+.mld-suggestions .mld-key-list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-right: 3px;
+}
+
+.mld-suggestions [role="option"], .mld-suggestions .mld-key-empty {
+    padding: 5px 8px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    border-radius: 3px;
+}
+
+.mld-suggestions [role="option"] { cursor: pointer; }
+.mld-suggestions [role="option"]:hover,
+.mld-suggestions [role="option"][aria-selected="true"] {
+    background: color-mix(in srgb, var(--color-warm-2, #c55d22) 20%, transparent);
+    box-shadow: inset 3px 0 var(--color-warm-2, #c55d22);
+}
+.mld-suggestions [role="option"] small {
+    display: block;
+    font-size: 12px;
+    opacity: .8;
+}
+
+.mld-suggestions .mld-key-tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 5px 4px 1px;
+    border-top: 1px solid var(--color-border-light-2, #8888);
+}
+.mld-suggestions .mld-key-tools button {
+    width: auto;
+    height: auto;
+    min-height: 26px;
+    padding: 1px 9px;
+    font-size: 13px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+}
+.mld-suggestions .mld-key-tools button[aria-pressed="true"] {
+    border-color: var(--color-warm-2, #c55d22);
+}
+#edit-effects .mld-picker [data-new-change] {
+    min-width: 0;
+    flex: 1;
 }

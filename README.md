@@ -31,15 +31,17 @@ Also added changes to the chat sidebar so that it doesn't have a transparent bac
 
 ### D&D 5e conditions and custom Active Effects
 
-Version 14.04 starts with the 15 standard D&D conditions on the token HUD. The GM can open **Configure Settings → Monk's Little Details → Edit Effects** and expand **Show more statuses on the token HUD** to include individual entries such as Dead or Concentrating. Turn off **Only standard conditions and chosen statuses** in module settings to see the full system list. Filtering the HUD leaves actor effects and system definitions in place.
+This fork starts with the 15 standard D&D conditions on the token HUD. The GM can open **Configure Settings → Monk's Little Details → Edit Effects** and expand **Show more statuses on the token HUD** to include individual entries such as Dead or Concentrating. Turn off **Only standard conditions and chosen statuses** in module settings to see the full system list. Filtering the HUD leaves actor effects and system definitions in place.
 
 **Create a status**
 
-1. Select **Add Status**, enter a name and choose an icon. Leave the ID blank to generate one. IDs must be unique.
+1. Select **Add Status**, enter a name and choose an icon. Leave the ID blank to generate a unique ID, including when a hidden system status has the same name. Two statuses can use the same icon.
 2. Type into **First change** to search for an effect key, or paste a full key. Search by fragments in any order, such as `midi dis dex`. Click a match, or use the arrow keys and press Enter or Tab. Escape hides the suggestions without changing your input. You can also leave the field blank.
 3. In **Edit Effects**, type another key and click **Add Change**. Existing key fields support the same search. Choose **Full Browser** to browse the available entries or **Descriptions** to switch labels on and off. Standard keys are included locally. Available DAE specs, Midi-QOL flags, system fields and existing effects can extend this list. You can enter a valid `flags.`, `system.` or `ATL.` key even if no suggestion matches. The appropriate module must support the key.
-4. Select **Save Changes**, reopen the token HUD and click the new status. Foundry creates the actor's Active Effect from the status definition. Clicking again uses the normal status toggle. To update an effect already on an actor, remove it and apply it again.
+4. Leave **Enable custom statuses** checked. Select **Save Changes** and click the new status on the token HUD. Saving also includes a key still in the new change field. Use **Add Change** first to customize the mode or value. Closing an edited form offers Save Changes, Discard or Keep Editing. Foundry creates the actor's Active Effect from the status definition. Clicking again uses the normal status toggle. To update an effect already on an actor, remove it and apply it again.
 5. To keep a purely visual status, leave the change list empty. Removing a status from the editor leaves existing actor effects untouched. Use the actor's Effects tab to manage those copies.
+
+An effect created directly on an actor or item stays local to that document. To make a reusable HUD button for the world, define the status in **Edit Effects**. If the editor reports an unavailable ID, another module may already own it.
 
 **Crippled example** — Search for `walking speed` and select **Walking speed × 0.5**. Type `midi dis dex`, select `flags.midi-qol.disadvantage.save.dex`, click **Add Change** and set the duration to **3 rounds**. Save and apply the status. Verify the walking speed, the roll mode of a Dexterity saving throw, and restoration when the status is toggled off.
 

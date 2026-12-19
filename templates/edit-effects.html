@@ -56,7 +56,7 @@
                         {{/each}}
                         {{else}}<p class="hint">This status currently shows only an icon. Add a change below to give it a mechanical effect.</p>{{/if}}
                         <div class="mld-picker">
-                            <input type="text" data-mld-key data-new-change autocomplete="off" spellcheck="false"
+                            <input type="text" value="{{effect.pending}}" data-mld-key data-new-change autocomplete="off" spellcheck="false"
                                    aria-label="New effect key" placeholder="Search or type an effect key…">
                             <button type="button" data-action="addChange"><i class="fa-solid fa-plus"></i> Add Change</button>
                         </div>
@@ -71,7 +71,7 @@
         </ol>
     </div>
     <footer class="sheet-footer">
-        <p class="hint">Changes apply the next time a status is added. Reapply it to update existing effects.</p>
+        <p class="hint">Save Changes adds new statuses to the token HUD. Reapply existing effects to update them.</p>
         <button type="submit"><i class="fa-solid fa-floppy-disk"></i> {{localize 'MonksLittleDetails.SaveChanges'}}</button>
     </footer>
 </div>

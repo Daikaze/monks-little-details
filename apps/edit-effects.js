@@ -10,7 +10,7 @@ const MODULE = "monks-little-details";
 function optionalStatuses() {
     return Object.entries(CONFIG.statusEffects ?? {}).flatMap(([key, status]) => {
         const id = status?.id ?? key;
-        if (!status || status.hud === false || BASIC_CONDITIONS.has(id) || M._addedStatuses.get(id) === status) return [];
+        if (!status || status.hud === false || BASIC_CONDITIONS.has(id) || M.ownsStatus(id, status)) return [];
         const name = i18n(status.name || status.label || id);
         return [{ id, name, img: status.img || status.icon || FALLBACK_ICON }];
     }).sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
@@ -20,6 +20,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
     constructor(...args) {
         super(...args);
         this.effects = foundry.utils.duplicate(M.customStatuses());
+        this.pendingRules = new Map();
         this.extras = new Set(setting("hud-extras") ?? []);
         this.enabled = setting("add-extra-statuses");
         this.expanded = new Set();
@@ -70,7 +71,8 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                 unit: row.duration?.units || "unlimited",
                 amount: row.duration?.value ?? 1,
                 changes: (row.changes || []).map(rule => ({ ...rule, type: changeType(rule) })),
-                conflict: !!M.statusConfig(row.id) && !M._addedStatuses.has(row.id)
+                pending: this.pendingRules.get(row.id)?.key,
+                conflict: !!M.statusConfig(row.id) && !M.ownsStatus(row.id)
             }))
         });
     }
@@ -78,6 +80,13 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
     _onRender(context, options) {
         super._onRender(context, options);
         bindEffectKeys(this.form);
+        if (!this._mldBoundForms) this._mldBoundForms = new WeakSet();
+        if (this.form && !this._mldBoundForms.has(this.form)) {
+            this._mldBoundForms.add(this.form);
+            const dirty = () => { this._mldDirty = true; };
+            this.form.addEventListener("input", dirty);
+            this.form.addEventListener("change", dirty);
+        }
     }
 
     // Snapshot the complete draft before adding or removing anything, including closed rows.
@@ -86,7 +95,13 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
         const data = new foundry.applications.ux.FormDataExtended(form);
         const previous = new Map(this.effects.map(effect => [effect.id, effect]));
         const inputs = foundry.utils.expandObject(data.object)?.effects ?? {};
-        this.effects = Object.values(inputs).map(input => {
+        const rows = Object.values(inputs);
+        // Never replace the saved list with a partial form (failed render or stale window).
+        if (rows.length !== this.effects.length || new Set(rows.map(input => input.id)).size !== rows.length
+            || rows.some(input => !previous.has(input.id))) {
+            throw new Error("The status list has changed. Reopen Edit Effects before saving.");
+        }
+        this.effects = rows.map(input => {
             const row = { ...previous.get(input.id), ...input };
             if (input.unit != null) {
                 row.duration = { units: input.unit, value: input.amount };
@@ -100,6 +115,12 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
             return row;
         });
         if (!form) return;
+        for (const item of form.querySelectorAll("li.effect[data-effect-id]")) {
+            const field = item.querySelector("[data-new-change]");
+            const id = item.dataset.effectId;
+            if (!field?.value.trim()) this.pendingRules.delete(id);
+            else this.pendingRules.set(id, readEffectKey(field, this.pendingRules.get(id)));
+        }
         this.expanded = new Set(Array.from(form.querySelectorAll("li.effect > details[open]"),
             details => details.parentElement.dataset.effectId));
         this.optionsExpanded = !!form.querySelector(".mld-extras")?.open;
@@ -111,14 +132,42 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
         }
     }
 
+    async close(options = {}) {
+        if (this._mldSaving) return;
+        if (this._mldDirty && this.rendered && game.user.isGM) {
+            const choice = await foundry.applications.api.DialogV2.wait({
+                window: { title: "Unsaved status changes" },
+                content: "<p>Save your changes to the token HUD before closing?</p>",
+                rejectClose: false,
+                buttons: [
+                    { action: "save", label: "Save Changes", default: true, callback: () => "save" },
+                    { action: "discard", label: "Discard", callback: () => "discard" },
+                    { action: "back", label: "Keep Editing", callback: () => "back" }
+                ]
+            });
+            if (choice === "save") return EditEffects.onSubmitDocumentForm.call(this);
+            if (choice !== "discard") return;
+        }
+        return super.close(options);
+    }
+
     static async onSubmitDocumentForm() {
-        if (!game.user.isGM || this.submitting) return;
-        this.submitting = true;
+        if (!game.user.isGM || this._mldSaving) return;
+        this._mldSaving = true;
         try {
             this._update();
             const rows = this.effects.map(row => {
-                try { return prepareStatus(row); }
-                catch (err) { throw new Error((row.name || row.id) + " — " + err.message); }
+                const pending = this.pendingRules.get(row.id);
+                try {
+                    const status = pending ? { ...row, changes: [...(row.changes || []), pending] } : row;
+                    return prepareStatus(status);
+                } catch (err) {
+                    const item = Array.from(this.form.querySelectorAll("li.effect")).find(el => el.dataset.effectId === row.id);
+                    item?.querySelector("details")?.setAttribute("open", "");
+                    item?.scrollIntoView?.({ block: "nearest" });
+                    throw new Error((row.name || row.id) + " — " + err.message
+                        + (pending ? " Use Add Change to edit this new rule." : ""));
+                }
             });
             if (rows.some(row => row.changes.some(change => change.key.startsWith("flags.midi-qol.")))
                 && !game.modules.get("midi-qol")?.active) {
@@ -131,14 +180,26 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
             if (this.enabled !== setting("add-extra-statuses")) {
                 await game.settings.set(MODULE, "add-extra-statuses", this.enabled);
             }
-            M.syncAdditionalEffects(rows);
-            ui.notifications.info("Statuses saved. Remove and reapply existing effects to use edited rules.");
-            await this.close();
+            const saved = M.customStatuses();
+            const storedIds = new Set(saved.map(row => row.id));
+            if (saved.length !== rows.length || rows.some(row => !storedIds.has(row.id))) {
+                throw new Error("Foundry did not return the full saved list. Check the status IDs and save again.");
+            }
+            M.syncAdditionalEffects(saved);
+            await M.refreshStatusHUD();
+            const unavailable = saved.filter(row => !M.ownsStatus(row.id)).map(row => row.id);
+            if (!this.enabled && rows.length) ui.notifications.warn("Statuses saved. Enable custom statuses to show them on the HUD.");
+            else if (unavailable.length) {
+                ui.notifications.warn("Saved, but these IDs are unavailable on the HUD: " + unavailable.join(", "));
+            } else ui.notifications.info("Statuses saved. Reapply existing effects to use edited rules.");
+            this._mldDirty = false;
         } catch (error) {
             ui.notifications.error(error.message);
+            return;
         } finally {
-            this.submitting = false;
+            this._mldSaving = false;
         }
+        await this.close();
     }
 
     static async addEffect() {
@@ -154,7 +215,17 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                     const field = key => button.form.querySelector('[name="' + key + '"]')?.value?.trim() || "";
                     const name = field("name");
                     const generated = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                    const id = field("id") || generated || "mld-" + foundry.utils.randomID(10);
+                    const requested = field("id");
+                    let id = requested || generated || "mld-" + foundry.utils.randomID(10);
+                    if (!requested) {
+                        const taken = key => !validId(key) || this.effects.some(row => row.id === key)
+                            || M.statusConfig(key) || (game.system.id === "dnd5e" && BASIC_CONDITIONS.has(key));
+                        if (taken(id)) {
+                            const base = "mld-" + id;
+                            id = base;
+                            for (let n = 2; taken(id); n++) id = base + "-" + n;
+                        }
+                    }
                     const first = readEffectKey(button.form.querySelector("[data-mld-key]"));
                     return { id, name, img: field("img") || FALLBACK_ICON,
                         changes: first.key ? [first] : [] };
@@ -170,6 +241,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
             || (game.system.id === "dnd5e" && BASIC_CONDITIONS.has(draft.id))) {
             return ui.notifications.warn("This status ID is in use. Give the new status a different ID.");
         }
+        this._mldDirty = true;
         this.enabled = true;
         this.effects.unshift(draft);
         this.expanded.add(draft.id);
@@ -182,16 +254,20 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
         const id = (target ?? event.target).closest("li.effect")?.dataset.effectId;
         if (!id) return;
         this.effects = this.effects.filter(effect => effect.id !== id);
+        this._mldDirty = true;
+        this.pendingRules?.delete(id);
         this.expanded?.delete(id);
         this.render({ force: true });
     }
 
     static addChange(event, target) {
         const item = (target ?? event.target).closest("li.effect");
-        const rule = readEffectKey(item.querySelector("[data-new-change]"));
         this._update();
         const row = this.effects.find(entry => entry.id === item.dataset.effectId);
         if (!row) return;
+        this._mldDirty = true;
+        const rule = this.pendingRules.get(row.id) ?? { key: "", type: "custom", value: "1" };
+        this.pendingRules.delete(row.id);
         (row.changes ??= []).push(rule);
         this.expanded.add(row.id);
         this.render({ force: true });
@@ -201,12 +277,14 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
         const button = target ?? event.target.closest("[data-index]");
         const id = button.closest("li.effect").dataset.effectId;
         this._update();
+        this._mldDirty = true;
         this.effects.find(row => row.id === id)?.changes?.splice(Number(button.dataset.index), 1);
         this.render({ force: true });
     }
 
     static clearExtras() {
         this._update();
+        this._mldDirty = true;
         this.extras.clear();
         this.render({ force: true });
     }

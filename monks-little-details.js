@@ -85,37 +85,81 @@ export class MonksLittleDetails {
         return this.normalizeAdditionalEffects(entries);
     }
 
+    static ownsStatus(id, entry = this.statusConfig(id)) {
+        return !!entry && (this._addedStatuses.get(id) === entry
+            || entry.flags?.["monks-little-details"]?.statusId === id);
+    }
+
     static refreshStatusHUD() {
-        const hud = globalThis.canvas?.hud?.token;
-        if (game.ready && hud?.rendered && hud.object) hud.render({ force: false });
+        if (!game.ready) return;
+        this._hudPending = true;
+        if (this._hudRefresh) return this._hudRefresh;
+        // Merge same-tick changes. If another setting changes during an asynchronous
+        // render, the open HUD still needs one final render with the latest list.
+        this._hudRefresh = Promise.resolve().then(async () => {
+            while (this._hudPending) {
+                this._hudPending = false;
+                const canvas = globalThis.canvas;
+                if (!canvas || canvas.ready === false) return;
+                const hud = canvas.tokens?.hud ?? canvas.hud?.token;
+                if (hud?.rendered && hud.object) await hud.render({ force: false });
+            }
+        }).catch(error => console.warn("monks-little-details | HUD refresh failed", error))
+          .finally(() => { this._hudRefresh = null; });
+        return this._hudRefresh;
+    }
+
+    static registerStatus(row) {
+        const registry = CONFIG.statusEffects;
+        const id = row.id;
+        const current = this.statusConfig(id);
+        if (!registry || (current && !this.ownsStatus(id, current))) return false;
+        const effect = activeStatus(row);
+        if (Array.isArray(registry)) {
+            const index = registry.findIndex(item => item?.id === id);
+            if (index >= 0) registry.splice(index, 1, effect);
+            else registry.push(effect);
+        } else registry[id] = effect;
+        this._addedStatuses.set(id, effect);
+        return true;
     }
 
     static syncAdditionalEffects(effects = setting("additional-effects")) {
         const registry = CONFIG.statusEffects;
         if (!registry) return;
-        const isList = Array.isArray(registry);
-        // Keep the registry and any entries replaced by the system or another module intact.
-        for (const [id, effect] of this._addedStatuses) {
-            if (isList) {
-                const index = registry.indexOf(effect);
-                if (index >= 0) registry.splice(index, 1);
-            } else if (registry[id] === effect) delete registry[id];
-        }
-        this._addedStatuses.clear();
-        if (this.canDo("add-extra-statuses") && setting("add-extra-statuses")) {
-            for (const row of this.customStatuses(effects)) {
-                if (this.statusConfig(row.id) !== undefined) continue;
-                try {
-                    const effect = activeStatus(row);
-                    if (isList) registry.push(effect);
-                    else registry[effect.id] = effect;
-                    this._addedStatuses.set(effect.id, effect);
-                } catch (error) {
-                    console.warn("monks-little-details | Invalid custom status", row.id, error);
-                }
+        const wanted = this.canDo("add-extra-statuses") && setting("add-extra-statuses")
+            ? this.customStatuses(effects) : [];
+        const registered = new Set();
+        for (const row of wanted) {
+            try {
+                if (this.registerStatus(row)) registered.add(row.id);
+            } catch (error) {
+                console.warn("monks-little-details | Invalid custom status", row.id, error);
             }
         }
+        // Only remove definitions that still belong to this module, including copied definitions.
+        for (const [id] of this._addedStatuses) {
+            if (registered.has(id)) continue;
+            if (this.ownsStatus(id)) {
+                if (Array.isArray(registry)) {
+                    const index = registry.findIndex(item => item?.id === id);
+                    if (index >= 0) registry.splice(index, 1);
+                } else delete registry[id];
+            }
+            this._addedStatuses.delete(id);
+        }
         this.refreshStatusHUD();
+        return registered;
+    }
+
+    static restoreStatusDefinitions() {
+        // Another module may have rebuilt the registry after ready. Restore only missing IDs.
+        if (!this._addedStatuses.size || !setting("add-extra-statuses")) return;
+        for (const [id, effect] of this._addedStatuses) {
+            if (this.statusConfig(id)) continue;
+            try { this.registerStatus(effect); }
+            catch (error) { console.warn("monks-little-details | Cannot restore status", id, error); }
+        }
     }
 
     static getImagePath(document) {

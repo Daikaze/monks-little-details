@@ -177,14 +177,17 @@ export class UpdateImages extends HandlebarsApplicationMixin(ApplicationV2) {
             });
             filenames = filenames.sort((a, b) => { return b.ext.localeCompare(a.ext); });
 
-            let usename = (root.startsWith("/") ? "/" : "") + filenames[0].name;
+            let usename = filenames[0].name;
+            if (root.startsWith("/") && !usename.startsWith("/")) usename = "/" + usename;
             if (wildcard && files.length > 1) {
                 // figure out the correct extension
                 let extension = filenames.map(f => f.name.split('.').pop()).filter((value, index, array) => array.indexOf(value) === index).sort((a, b) => b.localeCompare(a))[0];
                 let names = filenames.filter(f =>
                     f.name.endsWith(extension)
                 ).map(f => {
-                    let name = f.name.replace(root.startsWith("/") ? root.substring(1) : root, "");
+                    const path = f.name.replace(/^\//, "");
+                    const folder = root.replace(/^\//, "");
+                    const name = path.startsWith(folder) ? path.slice(folder.length) : path;
                     return name.substr(0, name.length - extension.length - 1);
                 });
                 if (names.length == 1)
@@ -193,17 +196,16 @@ export class UpdateImages extends HandlebarsApplicationMixin(ApplicationV2) {
                     usename = `${root}{${names.join(",")}}.${extension}`;
             }
 
-            if (foundry.utils.getProperty(entry, prop) == usename &&
-                (!prop.startsWith("prototypeToken") || !wildcard || entry.prototypeToken?.randomImg)) {
+            const tokenImage = prop === "prototypeToken.texture.src";
+            if (foundry.utils.getProperty(entry, prop) === usename &&
+                (!tokenImage || !!entry.prototypeToken?.randomImg === !!wildcard)) {
                 this.addText(`Ignoring ${type}: ${entry.name}, image is the same`, "ignoring-update");
                 return true;
             }
 
             let update = {};
             update[prop] = usename;
-            if (prop.startsWith("prototypeToken") && wildcard) {
-                update["prototypeToken.randomImg"] = true;
-            }
+            if (tokenImage) update["prototypeToken.randomImg"] = !!wildcard;
             update = foundry.utils.expandObject(update);
 
             //try {

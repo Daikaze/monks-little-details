@@ -81,7 +81,11 @@ export function prepareStatus(row) {
 // Do not modify the stored template, an existing effect, or a flag on the base actor.
 export function activeStatus(row) {
     const prepared = prepareStatus(row);
-    return { ...prepared, transfer: false, disabled: false, hud: true };
+    // Keep the marker in a namespaced flag so a cloned registry remains identifiable.
+    const flags = { ...prepared.flags, "monks-little-details": {
+        ...prepared.flags?.["monks-little-details"], statusId: prepared.id
+    }};
+    return { ...prepared, flags, transfer: false, disabled: false, hud: true };
 }
 
 export function ruleGroups() {

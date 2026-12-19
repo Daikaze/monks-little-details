@@ -11,23 +11,60 @@ export class HUDChanges {
         // Restrict only the choices offered by the HUD. Other modules and automation still
         // use the complete system registry and the original actor effects.
         patchFunc("foundry.applications.hud.TokenHUD.prototype._getStatusEffectChoices", function (wrapped, ...args) {
+            if (game.system.id === "dnd5e") MonksLittleDetails.restoreStatusDefinitions();
             const statuses = wrapped(...args);
-            return HUDChanges.statusChoices(statuses, alter);
+            return HUDChanges.statusChoices(statuses, alter, this.object);
         });
     }
 
-    static statusChoices(statuses, alter = true) {
+    static statusChoices(statuses, alter = true, token) {
+        if (!statuses) return statuses;
         const filter = game.system.id === "dnd5e" && setting("basic-conditions");
         const sort = alter && setting("sort-statuses") !== "none";
-        if (!statuses || (!filter && !sort)) return statuses;
-        let entries = Object.entries(statuses);
-        if (filter) {
-            const selected = new Set(setting("hud-extras") || []);
-            entries = entries.filter(([key, status]) => {
-                const id = status.id || key;
-                const own = MonksLittleDetails._addedStatuses;
-                return basicOrSelected(id, selected, own) && (!own.has(id) || own.get(id) === MonksLittleDetails.statusConfig(id));
-            });
+        const selected = filter ? new Set(setting("hud-extras") || []) : null;
+        const owned = game.system.id === "dnd5e" ? MonksLittleDetails._addedStatuses : new Map();
+        if (!filter && !sort && !owned.size) return statuses;
+        const entries = [];
+        const represented = new Set();
+        const keys = new Set();
+        for (const [key, status] of Object.entries(statuses)) {
+            if (!status || typeof status !== "object") continue;
+            const id = status.id || key;
+            if (filter && !basicOrSelected(id, selected, owned)) continue;
+            if (owned.has(id)) {
+                if (!MonksLittleDetails.ownsStatus(id)) {
+                    if (filter && !selected.has(id)) continue;
+                } else {
+                    if (represented.has(id)) continue;
+                    const definition = owned.get(id);
+                    entries.push([key, { ...status, id, src: definition.img, title: definition.name }]);
+                    keys.add(key);
+                    represented.add(id);
+                    continue;
+                }
+            }
+            entries.push([key, status]);
+            keys.add(key);
+            represented.add(id);
+        }
+        // The native list may be cached, or indexed by image. A custom status is identified
+        // by its ID even if several statuses use the same icon. Preserve native state when present.
+        for (const [id, effect] of owned) {
+            if (represented.has(id) || !MonksLittleDetails.ownsStatus(id)) continue;
+            const config = MonksLittleDetails.statusConfig(id);
+            if (config.hud === false || (config.hud?.actorTypes && !config.hud.actorTypes.includes(token?.actor?.type))) continue;
+            const actor = token?.actor;
+            const applied = actor?.effects?.find?.(entry => !entry.disabled && entry.statuses?.has(id));
+            const isActive = !!(actor?.statuses?.has(id) ?? applied);
+            const isOverlay = !!applied?.flags?.core?.overlay;
+            let key = id;
+            while (keys.has(key)) key = "mld-" + key;
+            keys.add(key);
+            entries.push([key, {
+                id, _id: applied?.id ?? config._id, title: effect.name, src: effect.img,
+                order: config.order ?? Infinity, isActive, isOverlay,
+                cssClass: [isActive && "active", isOverlay && "overlay"].filter(Boolean).join(" ")
+            }]);
         }
         if (sort) {
             const label = ([key, status]) => String(i18n(status.title || status.name || status.label || status.id || key));
@@ -49,11 +86,56 @@ export class HUDChanges {
             game.settings.settings.get("monks-little-details.sort-statuses").default = 'columns';
     }
 
+    // A replacement HUD can discard the wrapped choices, for example when it caches
+    // them before ready. Fill only missing module-owned controls, never system effects.
+    static fillMissingControls(app, panel) {
+        // Some HUDs reuse a panel for a different token or a newly saved status list.
+        for (const old of panel.querySelectorAll('img[data-mld-fallback="true"]')) {
+            (old.closest(".effect-container") ?? old).remove();
+        }
+        const token = app.object;
+        const actor = token?.actor;
+        if (!actor?.isOwner || !MonksLittleDetails._addedStatuses.size || !setting("add-extra-statuses")) return;
+        MonksLittleDetails.restoreStatusDefinitions();
+        const present = new Set(Array.from(panel.querySelectorAll("[data-status-id], [data-condition]"),
+            el => el.dataset.statusId || el.dataset.condition));
+        const needed = HUDChanges.statusChoices({}, true, token);
+        for (const choice of Object.values(needed)) {
+            if (present.has(choice.id)) continue;
+            const img = document.createElement("img");
+            img.className = "effect-control " + choice.cssClass;
+            img.src = choice.src;
+            img.alt = choice.title;
+            img.dataset.statusId = choice.id;
+            img.dataset.mldFallback = "true";
+            img.draggable = false;
+            const toggle = async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (img.dataset.busy || !actor.isOwner || app.object !== token
+                    || !MonksLittleDetails.ownsStatus(choice.id)) return;
+                img.dataset.busy = "true";
+                try {
+                    await actor.toggleStatusEffect(choice.id, { overlay: event.type === "contextmenu" });
+                    await MonksLittleDetails.refreshStatusHUD();
+                } catch (error) {
+                    console.warn("monks-little-details | Could not toggle status", choice.id, error);
+                    ui.notifications.warn("Could not toggle status " + choice.id);
+                } finally { delete img.dataset.busy; }
+            };
+            img.addEventListener("click", toggle);
+            img.addEventListener("contextmenu", toggle);
+            panel.append(img);
+            present.add(choice.id);
+        }
+    }
+
     static async alterHUD(html) {
         if (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud")) {
             $(html).closest('#token-hud').add($('#token-hud')).addClass('monks-little-details').toggleClass('highlight-image', setting('alter-hud-colour'));
             const panel = $('.col.right .status-effects', html);
             if (!panel.length) return;
+            if (game.system.id === "dnd5e") HUDChanges.fillMissingControls(this, panel.get(0));
             for (let img of panel.children('img').add(panel.find('.effect-control > img'))) {
                 if ($(img).parent().hasClass('effect-container') || $(img).next().hasClass('effect-name')) continue;
                 let src = $(img).attr('src');
@@ -121,7 +203,10 @@ export class HUDChanges {
         this._mldClearing = true;
         const skipped = [];
         try {
-            const statuses = this._getStatusEffectChoices();
+            let statuses = this._getStatusEffectChoices();
+            if (game.system.id === "dnd5e" && MonksLittleDetails._addedStatuses.size && game.settings) {
+                statuses = HUDChanges.statusChoices(statuses, false, this.object);
+            }
             for (const status of Object.values(statuses)) {
                 if (!status.isActive || !status.id) continue;
                 try {
@@ -129,10 +214,10 @@ export class HUDChanges {
                     if (game.system.id === "dnd5e") {
                         const effects = actor.effects.filter(effect => effect.statuses?.has(status.id));
                         // Preserve item/spell-granted effects and effects combining multiple statuses.
-                        if (!effects.some(effect => !effect.disabled) || effects.some(effect => effect.statuses.size !== 1 || effect.transfer ||
+                        if (effects.length !== 1 || effects.some(effect => effect.disabled || effect.statuses.size !== 1 || effect.transfer ||
                             (effect.origin && effect.origin !== actor.uuid) ||
                             (effect.changes ?? []).some(change => !(config?.changes ?? []).some(base =>
-                                base.key === change.key && changeType(base) === changeType(change)
+                                base.key === change.key && (base.type ?? changeType(base)) === (change.type ?? changeType(change))
                                     && String(base.value) === String(change.value))))) {
                             skipped.push(status.id);
                             continue;

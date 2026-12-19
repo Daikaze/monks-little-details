@@ -6,8 +6,8 @@ const selections = new WeakMap();
 let counter = 0;
 let descriptions = true;
 
-export function readEffectKey(input) {
-    return draftRule(input.value, selections.get(input));
+export function readEffectKey(input, previous) {
+    return draftRule(input.value, selections.get(input) ?? previous);
 }
 
 // Bind after Foundry renders each form. A field owns its popup, so dismissing or
@@ -136,11 +136,14 @@ function attach(input, getCatalog) {
         if (row) {
             const mode = row.querySelector("select");
             const value = row.querySelector('input[name$=".value"]');
-            if (!original || match.key.startsWith("flags.midi-qol.")) {
+            // The movement presets use the same path. The selected mode and value
+            // distinguish a speed multiplier from a bonus or a zero override.
+            const speedPreset = match.key === "system.attributes.movement.walk";
+            if (speedPreset || !original || match.key.startsWith("flags.midi-qol.")) {
                 const option = Array.from(mode.options).find(entry => entry.value === match.type);
                 if (option) option.selected = true;
             }
-            if (!original && (!value.value || value.value === value.defaultValue)) value.value = match.value;
+            if (speedPreset || (!original && (!value.value || value.value === value.defaultValue))) value.value = match.value;
         }
         close();
         input.focus();

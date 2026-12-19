@@ -1,3 +1,11 @@
+# Version 14.06 — Custom statuses on the token HUD
+
+- Restore missing custom choices by ID when the HUD list is stale, icons are shared or the registry was rebuilt. Preserve system and third-party definitions.
+- Refresh the open HUD on save, check registration and warn about unavailable IDs. Avoid collisions with hidden statuses when generating IDs.
+- Offer to save unsaved edits on close. Include pending change keys on save and keep walking speed preset values when editing or redrawing the form.
+- Prevent an incomplete editor form from overwriting the status list.
+- Correct duplicate leading slashes and clear random image mode when switching to a fixed token image in Update Images.
+
 # Version 14.05 — Effect key autocomplete
 
 - Replace both preset selectors with editable search fields. Existing change keys support autocomplete too.

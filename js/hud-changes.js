@@ -52,7 +52,7 @@ export class HUDChanges {
                     let statusId = $(img).attr('data-status-id') || $(img).attr('data-condition') || $(img).parent().attr('data-status-id');
                     let title = $(img).attr('data-tooltip') || $(img).attr('title') || $(img).parent().attr('data-tooltip-text');
 
-                    var condition = CONFIG.statusEffects[statusId];
+                    const condition = MonksLittleDetails.statusConfig(statusId);
                     if (condition)
                         title = i18n(condition.name || condition.label || title || statusId);
 
@@ -96,18 +96,19 @@ export class HUDChanges {
             for (const status of Object.values(statuses)) {
                 if (!status.isActive || !status.id) continue;
                 try {
+                    const config = MonksLittleDetails.statusConfig(status.id);
                     if (game.system.id === "dnd5e") {
                         const effects = actor.effects.filter(effect => effect.statuses?.has(status.id));
                         // Preserve item/spell-granted effects and effects combining multiple statuses.
                         if (!effects.some(effect => !effect.disabled) || effects.some(effect => effect.statuses.size !== 1 || effect.transfer ||
                             (effect.origin && effect.origin !== actor.uuid) ||
-                            (effect.changes ?? []).some(change => !(CONFIG.statusEffects[status.id]?.changes ?? []).some(base =>
+                            (effect.changes ?? []).some(change => !(config?.changes ?? []).some(base =>
                                 base.key === change.key && base.mode === change.mode && String(base.value) === String(change.value))))) {
                             skipped.push(status.id);
                             continue;
                         }
                     }
-                    if (typeof actor.toggleStatusEffect === "function" && CONFIG.statusEffects[status.id]) {
+                    if (typeof actor.toggleStatusEffect === "function" && config) {
                         await actor.toggleStatusEffect(status.id, { active: false });
                     } else if (typeof this.object.toggleEffect === "function" && game.system.id !== "dnd5e") {
                         await this.object.toggleEffect({ id: status.id, icon: status.src }, { active: false });

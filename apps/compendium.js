@@ -3,13 +3,13 @@ import { MonksLittleDetails, log, setting, i18n, patchFunc } from '../monks-litt
 export class MonksCompendium {
     static init() {
         patchFunc("foundry.applications.sidebar.tabs.CompendiumDirectory.prototype._onSearchFilter", function (wrapped, ...args) {
-            wrapped(...args);
-            const [event, query, rgx, html] = args;
-            MonksCompendium._onCompendiumFilter(html);
+            const result = wrapped(...args);
+            MonksCompendium._onCompendiumFilter(args[3]);
+            return result;
         });
 
         Hooks.on("renderCompendiumDirectory", (app, html, options) => {
-            if (setting("compendium-shortcuts")) {
+            if (setting("compendium-shortcuts") && !$(".compendium-shortcut-links", html).length) {
                 let shortcut = $('<div>').addClass('action-buttons flexrow').append(`
                     <nav class="tabs compendium-shortcut-links">
                         <button type="button" class="inline-control icon filter-compendium fas fa-user" data-tab="Actor" data-tooltip="DOCUMENT.Actors" alt="DOCUMENT.Actors" data-action="filterCompendium">
@@ -32,7 +32,6 @@ export class MonksCompendium {
                         </button>
                     </nav>`);
                 $('.filter-compendium', shortcut).on("click", (evt) => {
-                    let id = evt.currentTarget.dataset.tab;
                     $(evt.currentTarget).toggleClass("active");
                     MonksCompendium._onSearchFilter(html);
                 });
@@ -43,7 +42,7 @@ export class MonksCompendium {
 
     static _onSearchFilter(html) {
         const searchInput = $("input[name='search']", html)[0];
-        const inputEvent = new Event('input');
+        const inputEvent = new Event("input", { bubbles: true });
         searchInput?.dispatchEvent(inputEvent);
     }
 
@@ -53,8 +52,9 @@ export class MonksCompendium {
             return el.dataset.tab
         }).toArray();
 
-        if (types.length === 0)
-            return;
+        // Release only this module's filter. Leave core search and other modules' visibility intact.
+        for (const el of html.querySelectorAll(".mld-filtered-out")) el.classList.remove("mld-filtered-out");
+        if (types.length === 0) return;
 
         const packs = new Set();
         const folderIds = new Set();
@@ -69,11 +69,11 @@ export class MonksCompendium {
                 const { folderId, uuid } = el.dataset;
                 const match = folderIds.has(folderId);
                 if (!match)
-                    el.style.display = "none";
+                    el.classList.add("mld-filtered-out");
                 if (autoExpandIds.has(folderId)) {
                     if (match) el.classList.add("expanded");
                 }
-                else el.classList.toggle("expanded", uuid in game.folders._expanded);
+                else if (game.folders?._expanded) el.classList.toggle("expanded", uuid in game.folders._expanded);
             }
             else MonksCompendium._onMatchSearchEntry(types, el);
         }
@@ -104,6 +104,6 @@ export class MonksCompendium {
         var pack = element.dataset.pack;
         var compendium = game.packs.get(pack);
         if (compendium && !types.includes(compendium.documentName))
-            element.style.display = "none";
+            element.classList.add("mld-filtered-out");
     }
 }

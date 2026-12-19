@@ -2,11 +2,11 @@
 A bunch of quality of life improvements to make your games run smoother.
 
 ## Installation
-This fork targets Foundry VTT v14. To install or update the Daikaze maintenance build, paste this manifest URL into **Install Module**:
+This fork targets Foundry VTT v14. If you already use the Daikaze build, choose **Update** under **Setup > Add-on Modules**. For a first installation, paste the following address into **Install Module > Manifest URL**.
 
 `https://raw.githubusercontent.com/Daikaze/monks-little-details/main/module.json`
 
-The module ID is unchanged. Back up your world before updating; test status and compendium features before using them in a live session. Automated regression checks use simulated Foundry APIs and do not replace testing inside Foundry with your system and modules.
+The module ID is unchanged. Back up your world before updating. Test status and compendium features before using them in a live session. Automated regression checks use simulated Foundry APIs and do not replace testing inside Foundry with your system and modules.
 
 ## Usage & Current Features
 

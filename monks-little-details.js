@@ -72,18 +72,30 @@ export class MonksLittleDetails {
         return [...unique.values()];
     }
 
+    static statusConfig(id) {
+        const registry = CONFIG.statusEffects;
+        if (!id || !registry) return;
+        if (Array.isArray(registry)) return registry.find(effect => effect?.id === id);
+        return Object.hasOwn(registry, id) ? registry[id] : undefined;
+    }
+
     static syncAdditionalEffects(effects = setting("additional-effects")) {
         const registry = CONFIG.statusEffects;
-        if (!registry || Array.isArray(registry)) return;
-        // Never overwrite status configurations owned by Foundry, the system or other modules.
+        if (!registry) return;
+        const isList = Array.isArray(registry);
+        // Keep the registry and any entries replaced by the system or another module intact.
         for (const [id, effect] of this._addedStatuses) {
-            if (registry[id] === effect) delete registry[id];
+            if (isList) {
+                const index = registry.indexOf(effect);
+                if (index >= 0) registry.splice(index, 1);
+            } else if (registry[id] === effect) delete registry[id];
         }
         this._addedStatuses.clear();
         if (!this.canDo("add-extra-statuses") || !setting("add-extra-statuses")) return;
         for (const effect of this.normalizeAdditionalEffects(effects)) {
-            if (Object.hasOwn(registry, effect.id)) continue;
-            registry[effect.id] = effect;
+            if (this.statusConfig(effect.id) !== undefined) continue;
+            if (isList) registry.push(effect);
+            else registry[effect.id] = effect;
             this._addedStatuses.set(effect.id, effect);
         }
     }
@@ -108,7 +120,7 @@ export class MonksLittleDetails {
             game.MonksLittleDetails = MonksLittleDetails;
 
         try {
-            Object.defineProperty(User.prototype, "isTheGM", {
+            Object.defineProperty(foundry.documents.User.prototype, "isTheGM", {
                 get: function isTheGM() {
                     return this == (game.users.find(u => u.hasRole("GAMEMASTER") && u.active) || game.users.find(u => u.hasRole("ASSISTANT") && u.active));
                 }
@@ -133,7 +145,7 @@ export class MonksLittleDetails {
         if (setting("reposition-collapse"))
             $('body').addClass("reposition-collapse");
 
-        if (MonksLittleDetails.canDo("change-invisible-image") && setting("change-invisible-image"))
+        if (CONFIG.controlIcons && MonksLittleDetails.canDo("change-invisible-image") && setting("change-invisible-image"))
             CONFIG.controlIcons.visibility = "modules/monks-little-details/icons/invisible.svg";
 
         /*if (setting('context-view-artwork')) {
@@ -260,34 +272,24 @@ export class MonksLittleDetails {
             return result;
         });
 
-        patchFunc("foundry.applications.apps.FilePicker.prototype._onSubmit", async function (wrapped, ...args) {
-            const ev = args[0];
-            const path = ev?.target?.file?.value ?? ev?.target?.querySelector?.('[name="file"]')?.value;
-            if (setting("add-quicklinks") && typeof path === "string" && path.length) {
-                const idx = path.lastIndexOf("/");
-                try { MonksLittleDetails.addQuickLink(idx >= 0 ? path.substring(0, idx) : ""); }
-                catch (e) { console.warn("monks-little-details | Could not save quick link", e); }
+        // DocumentSheetV2 creates the frame asynchronously. Wait for the close button
+        // and attach the action only to this frame, without editing global default options.
+        patchFunc("foundry.applications.api.DocumentSheetV2.prototype._renderFrame", async function (wrapped, ...args) {
+            const frame = await wrapped(...args);
+            const close = frame?.querySelector?.('.window-header [data-action="close"]') ?? this.window?.close;
+            if (this.document?.id && close?.parentElement && MonksLittleDetails.getImagePath(this.document)
+                && !close.parentElement.querySelector('[data-mld-copy-image]')) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "header-control fa-solid fa-file-image icon";
+                button.dataset.mldCopyImage = "";
+                button.dataset.tooltip = "Copy image file path";
+                button.setAttribute("aria-label", button.dataset.tooltip);
+                button.addEventListener("click", MonksLittleDetails.onCopyImagePath.bind(this));
+                close.before(button);
             }
-            return wrapped(...args);
+            return frame;
         });
-
-        try {
-            const documentOptions = foundry.applications.api.DocumentSheetV2?.DEFAULT_OPTIONS;
-            if (documentOptions?.actions) {
-                documentOptions.actions.copyImagePath = MonksLittleDetails.onCopyImagePath;
-                patchFunc("foundry.applications.api.DocumentSheetV2.prototype._renderFrame", function (wrapped, ...args) {
-                    const frame = wrapped(...args);
-                    if (this.document?.id && MonksLittleDetails.getImagePath(this.document) && this.window?.close &&
-                        !this.window.close.parentElement?.querySelector('[data-action="copyImagePath"]')) {
-                        const copyLabel = "Copy image file path";
-                        this.window.close.insertAdjacentHTML("beforebegin", `<button type="button" class="header-control fa-solid fa-file-image icon" data-action="copyImagePath" data-tooltip="${copyLabel}" aria-label="${copyLabel}"></button>`);
-                    }
-                    return frame;
-                });
-            }
-        } catch (e) {
-            console.warn("monks-little-details | Could not register image path action", e);
-        }
 
         /*
         patchFunc("foundry.canvas.layers.ControlsLayer.prototype.drawCursor", function (wrapped, ...args) {
@@ -396,16 +398,18 @@ export class MonksLittleDetails {
         MonksLittleDetails.darknessBar = undefined;
     }
 
-    static onCopyImagePath = function (event) {
+    static onCopyImagePath = async function (event) {
         const src = MonksLittleDetails.getImagePath(this.document);
         if (!src) return;
         event.preventDefault();
         event.stopPropagation(); // Don't trigger other events
         if (event.detail > 1) return; // Ignore repeated clicks
-        const label = game.i18n.localize(this.document.constructor.metadata.label);
-
-        game.clipboard.copyPlainText(src);
-        ui.notifications.info(`${label} image ${src} copied to clipboard`);
+        try {
+            await game.clipboard.copyPlainText(src);
+            ui.notifications.info("Image path copied to clipboard.");
+        } catch (e) {
+            ui.notifications.warn("Unable to copy the image path.");
+        }
     };
 
     static addQuickLink(target, favorite = false) {
@@ -425,7 +429,7 @@ export class MonksLittleDetails {
 
         if (link) {
             if (!link.favorite) {
-                regular.findSplice(q => q.target == target);
+                regular = regular.filter(q => q.target !== target);
                 regular.unshift(link);
             }
         } else {
@@ -444,7 +448,8 @@ export class MonksLittleDetails {
         }
 
         quicklinks = favorites.concat(regular);
-        game.user.setFlag("monks-little-details", "quicklinks", quicklinks);
+        game.user.setFlag("monks-little-details", "quicklinks", quicklinks)
+            .catch(e => console.warn("monks-little-details | Could not save quick link", e));
 
         MonksLittleDetails.buildQuickLinks(quicklinks, $('ul.quick-links-list'));
     }
@@ -507,15 +512,15 @@ export class MonksLittleDetails {
 
         if (game.user.getFlag("monks-little-details", "sidebar-tab")) {
             let tab = game.user.getFlag("monks-little-details", "sidebar-tab");
-            if (tab && ui.sidebar.tabGroups.primary != tab) {
+            if (tab && ui.sidebar?.tabGroups?.primary != tab) {
                 try { ui.sidebar.changeTab(tab, "primary"); }
                 catch (e) { console.warn("monks-little-details | Could not restore sidebar tab:", tab, e); }
             }
         }
         if (game.user.getFlag("monks-little-details", "sidebar-expanded") !== undefined) {
             let expanded = game.user.getFlag("monks-little-details", "sidebar-expanded");
-            if (expanded != ui.sidebar.expanded) {
-                ui.sidebar.toggleExpanded(expanded)
+            if (expanded !== ui.sidebar?.expanded) {
+                ui.sidebar?.toggleExpanded?.(expanded);
             }
         }
 
@@ -537,10 +542,12 @@ export class MonksLittleDetails {
                 MonksLittleDetails._lastActor = await fromUuid(actorId);
         } catch { }
 
-        const sortingModes = game.settings.get("core", "collectionSortingModes");
-        if (sortingModes["CompendiumPacks"] == undefined && setting("compendium-additional")) {
-            sortingModes["CompendiumPacks"] = "t";
-            game.settings.set("core", "collectionSortingModes", sortingModes);
+        if (setting("compendium-additional") && game.settings.settings.has("core.collectionSortingModes")) {
+            const modes = game.settings.get("core", "collectionSortingModes");
+            if (modes && modes.CompendiumPacks == null) {
+                game.settings.set("core", "collectionSortingModes", { ...modes, CompendiumPacks: "t" })
+                    .catch(e => console.warn("monks-little-details | Could not set compendium sorting", e));
+            }
         }
 
         $('body').toggleClass("change-windows", setting("window-css-changes"));
@@ -695,7 +702,7 @@ export class MonksLittleDetails {
 
         var r = document.querySelector(':root');
         r.style.setProperty('--sidebar-padding', `${setting("directory-padding")}px`);
-        const rgb = Color.from(setting("pause-border-colour")).rgb;
+        const rgb = foundry.utils.Color.from(setting("pause-border-colour")).rgb;
         r.style.setProperty('--pause-border-color', `${rgb[0] * 255}, ${rgb[1] * 255}, ${rgb[2] * 255}`);
 
         style.innerHTML = innerHTML;
@@ -931,9 +938,10 @@ Hooks.on('renderUserConfig', async (app, html, options) => {
 });
 
 Hooks.on("renderSettingsConfig", (app, html, data) => {
+    $(".mld-warning, .mld-settings-group", html).remove();
     $('<p>').addClass('mld-warning').append('<i class="fas fa-circle-question"></i> Where have all of my features gone? ').append($('<a>').html("Click here").on("click", () => { ModuleWarning.show(); })).insertBefore($('[name="monks-little-details.alter-hud"]', html).parents('div.form-group:first'));
-    $('<div>').addClass('form-group group-header').html(i18n("MonksLittleDetails.SystemChanges")).insertBefore($('[name="monks-little-details.alter-hud"]', html).parents('div.form-group:first'));
-    $('<div>').addClass('form-group group-header').html(i18n("MonksLittleDetails.AddedFeatures")).insertBefore($('[name="monks-little-details.scene-palette"]', html).parents('div.form-group:first'));
+    $('<div>').addClass('form-group group-header mld-settings-group').html(i18n("MonksLittleDetails.SystemChanges")).insertBefore($('[name="monks-little-details.alter-hud"]', html).parents('div.form-group:first'));
+    $('<div>').addClass('form-group group-header mld-settings-group').html(i18n("MonksLittleDetails.AddedFeatures")).insertBefore($('[name="monks-little-details.scene-palette"]', html).parents('div.form-group:first'));
 
     let pauseBorder = $('input[name="monks-little-details.pause-border-colour"]', html).val();
     if (pauseBorder != undefined) {
@@ -1151,40 +1159,40 @@ Hooks.on("getFolderContextOptions", (app, entries) => {
 
 Hooks.on('renderModuleManagement', (app, html, data) => {
     if (setting("module-management-changes")) {
-        let requires = {};
+        const requires = new Map();
 
         let scrollToView = function (ev) {
-            let module = $(ev.currentTarget).html();
+            const module = ev.currentTarget.textContent.trim();
             let div = $(`.package[data-module-id="${module}"]`, html);
             if (div.length) {
                 div[0].scrollIntoView({ behavior: "smooth" });
             }
         }
 
-        for (let mod of data.modules ?? []) {
-            if (mod.relationships?.requires?.length) {
-                for (let dep of mod.relationships.requires) {
-                    if (requires[dep.id] == undefined)
-                        requires[dep.id] = [mod.id];
-                    else
-                        requires[dep.id].push(mod.id);
-
-                    let hasModule = data.modules.find(m => m.id == dep.id);
-                    $(`.package[data-module-id="${mod.id || mod.name}"] .package-metadata .tag`, html).each(function () {
-                        if ($(this).html() == dep.id) {
-                            $(this).addClass(hasModule ? (hasModule.active ? "success" : "info") : "danger");
-                        }
-                        $(this).on("click", scrollToView.bind(this));
-                    });
-                }
+        const modules = Array.from(data?.modules ?? []);
+        const byId = new Map(modules.map(mod => [mod.id, mod]));
+        $(".mld-supported-by", html).remove();
+        for (const mod of modules) {
+            const deps = new Set(Array.from(mod.relationships?.requires ?? [], dep => dep.id).filter(Boolean));
+            if (!deps.size) continue;
+            for (const id of deps) {
+                if (!requires.has(id)) requires.set(id, new Set());
+                requires.get(id).add(mod.id);
             }
+            $(`.package[data-module-id="${mod.id}"] .package-metadata .tag`, html).each(function () {
+                const id = this.textContent.trim();
+                if (!deps.has(id)) return;
+                const dep = byId.get(id);
+                $(this).removeClass("success info danger").addClass(dep ? (dep.active ? "success" : "info") : "danger")
+                    .off("click.mldDepends").on("click.mldDepends", scrollToView);
+            });
         }
-
-        for (let [req, values] of Object.entries(requires)) {
-            let li = $('<li>').appendTo($(`.package[data-module-id="${req}"] .package-metadata`, html));
-            li.append($("<strong>").html("Supports:"));
-            for (let val of values) {
-                li.append($("<span>").addClass("tag warning").html(val).on("click", scrollToView.bind(this)));
+        for (const [req, values] of requires) {
+            const li = $('<li>').addClass("mld-supported-by")
+                .appendTo($(`.package[data-module-id="${req}"] .package-metadata`, html));
+            li.append($("<strong>").text("Supports:"));
+            for (const val of values) {
+                li.append($("<span>").addClass("tag warning").text(val).on("click", scrollToView));
             }
         }
     }
@@ -1227,7 +1235,17 @@ Hooks.on("getActorContextOptions", (app, entries) => {
 Hooks.on("renderFilePicker", (app, html, data) => {
     if (setting("add-quicklinks")) {
         $(app.element).addClass("use-quicklinks");
-        if ($('button.quick-links', html).length)
+        const form = app.form ?? (html.matches?.("form") ? html : html.querySelector?.("form"));
+        if (form) {
+            $(form).off("submit.mldQuicklinks").on("submit.mldQuicklinks", () => {
+                if (!setting("add-quicklinks")) return;
+                const file = form.querySelector('[name="file"]')?.value;
+                if (!file) return;
+                const idx = file.lastIndexOf("/");
+                MonksLittleDetails.addQuickLink(idx >= 0 ? file.slice(0, idx) : "");
+            });
+        }
+        if ($('button.quick-links', html).length || !$('input[name="target"]', html).length)
             return;
 
         let quicklinks = game.user.getFlag("monks-little-details", "quicklinks") || [];
@@ -1236,7 +1254,8 @@ Hooks.on("renderFilePicker", (app, html, data) => {
         list[0].app = app;
 
         MonksLittleDetails.buildQuickLinks(quicklinks, list);
-        let link = quicklinks.find(q => q.target == app.result.target);
+        const currentFolder = app.result?.target ?? $('input[name="target"]', html).val();
+        let link = quicklinks.find(q => q.target === currentFolder);
 
         $(html).off("click.mldQuicklinks").on("click.mldQuicklinks", function () { list.removeClass("open"); });
 
@@ -1286,14 +1305,14 @@ Hooks.on("renderFilePicker", (app, html, data) => {
 
 Hooks.on("renderDocumentDirectory", (app, html, data) => {
     let parseTree = (node) => {
-        for (let child of node.children) {
-            if (child.folder.color) {
+        for (let child of node.children ?? []) {
+            if (child.folder?.color) {
                 $(`.directory-item.folder[data-folder-id="${child.folder.id}"] > .subdirectory`, html).css("border-bottom-color", child.folder.color);
             }
             parseTree(child);
         }
     }
-    if (data.tree)
+    if (data?.tree)
         parseTree(data.tree);
 });
 
@@ -1303,9 +1322,13 @@ Hooks.on("pauseGame", (state) => {
     }
 });
 
-Hooks.on("renderChatMessageHTML", (app, html, data) => {
-    if (data) {
-        $(".message-timestamp", html).attr("title", new Date(data.message.timestamp).toLocaleString());
+Hooks.on("renderChatMessageHTML", (message, html, context) => {
+    const timestamp = message?.timestamp ?? context?.message?.timestamp;
+    if (timestamp == null) return;
+    const date = new Date(timestamp);
+    if (!Number.isFinite(date.getTime())) return;
+    for (const element of html.querySelectorAll(".message-timestamp")) {
+        element.title = date.toLocaleString();
     }
 });
 

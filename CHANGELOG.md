@@ -1,3 +1,13 @@
+# Version 14.03 — Daikaze maintenance update
+
+- Register and edit additional statuses in both list and keyed registries while keeping system and third-party statuses intact.
+- Fix the custom effect image picker and preserve other rows when removing an effect.
+- Handle missing chat timestamp context and correct RGB palette lookups.
+- Wait for document sheet frames before adding the copy-path action. Record recent folders on file selection.
+- Avoid duplicate settings headings and dependency links. Restore all compendium entries when clearing a filter.
+- Restrict bulk image writes to the selected compendium and restore its previous lock state on errors.
+- Ship a versioned installation archive with module.json at the root and retain the existing manifest URL.
+
 # Version 14.02 — Daikaze maintenance update
 
 - Fixed startup crash caused by treating the Foundry v14 status registry as an array.

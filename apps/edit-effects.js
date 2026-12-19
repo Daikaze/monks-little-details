@@ -108,12 +108,16 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                     let id = form.find("input[name='id']").val();
                     let name = form.find("input[name='name']").val();
 
-                    let img = form.find("file-picker[name='img'] > input").val();
+                    const img = button.form.querySelector("[name='img']")?.value ?? "";
                     this._update();
                     id = String(id ?? "").trim();
                     name = String(name ?? "").trim();
                     if (!id || !name || Object.hasOwn(Object.prototype, id) || this.effects.some(effect => effect.id === id)) {
                         ui.notifications.warn("Enter a unique effect ID and name.");
+                        return;
+                    }
+                    if (MonksLittleDetails.statusConfig(id) && !MonksLittleDetails._addedStatuses.has(id)) {
+                        ui.notifications.warn("That ID belongs to an existing status. Choose another ID.");
                         return;
                     }
                     this.effects.push({ id, name, img });
@@ -128,7 +132,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
         this._update();
         let effectId = event.target.closest('li.effect')?.dataset.effectId;
         if (!effectId) return;
-        this.effects.findSplice(s => s.id === effectId);
+        this.effects = this.effects.filter(effect => effect.id !== effectId);
         this.render(true);
     }
 }

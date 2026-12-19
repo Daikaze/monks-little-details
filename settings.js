@@ -253,7 +253,7 @@ export const registerSettings = function () {
 		type: String,
 		onChange: (value) => {
 			var r = document.querySelector(':root');
-			const rgb = Color.from(value).rgb;
+			const rgb = foundry.utils.Color.from(value).rgb;
 			r.style.setProperty('--pause-border-color', `${rgb[0] * 255}, ${rgb[1] * 255}, ${rgb[2] * 255}`);
 		}
 	});

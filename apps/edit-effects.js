@@ -79,6 +79,11 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
 
     _onRender(context, options) {
         super._onRender(context, options);
+        // Populate as text, even when the description contains markup or closing tags.
+        for (const [index, row] of this.effects.entries()) {
+            const field = this.form?.querySelector(`textarea[name="effects.${index}.description"]`);
+            if (field) field.value = row.description ?? "";
+        }
         bindEffectKeys(this.form);
         if (!this._mldBoundForms) this._mldBoundForms = new WeakSet();
         if (this.form && !this._mldBoundForms.has(this.form)) {
@@ -227,7 +232,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                         }
                     }
                     const first = readEffectKey(button.form.querySelector("[data-mld-key]"));
-                    return { id, name, img: field("img") || FALLBACK_ICON,
+                    return { id, name, img: field("img") || FALLBACK_ICON, description: field("description"),
                         changes: first.key ? [first] : [] };
                 }
             }

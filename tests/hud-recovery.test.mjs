@@ -151,3 +151,19 @@ test("opening and repeatedly reading an unchanged HUD never writes settings or s
         assert.deepEqual(settings["additional-effects"], [custom]);
     } finally { delete globalThis.canvas; }
 });
+
+test("restoring a missing status never double-encodes a description or mutates a prior effect", () => {
+    const hud = setup();
+    settings["additional-effects"][0].description = "One & two\nThree";
+    M.syncAdditionalEffects();
+    const applied = structuredClone(CONFIG.statusEffects.crippled);
+    for (let i = 0; i < 3; i++) {
+        delete CONFIG.statusEffects.crippled;
+        hud._getStatusEffectChoices();
+        assert.equal(CONFIG.statusEffects.crippled.description, "<p>One &amp; two<br>Three</p>");
+    }
+    settings["additional-effects"][0].description = "";
+    hud._getStatusEffectChoices();
+    assert.equal(CONFIG.statusEffects.crippled.description, undefined);
+    assert.equal(applied.description, "<p>One &amp; two<br>Three</p>");
+});

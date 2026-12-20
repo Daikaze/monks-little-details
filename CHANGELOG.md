@@ -1,3 +1,9 @@
+# Version 14.08 — Optional status descriptions
+
+- Write a multiline description in Add Status or edit it later in Edit Effects.
+- Display the description on hover in the D&D token HUD and include it on newly applied Active Effects.
+- Leave the field blank for the original behavior. Existing actor effects are unchanged.
+
 # Version 14.07 — Restore saved choices when opening the token HUD
 
 - Check the saved world settings when the token HUD opens, including when the in-memory list is empty or the registration event was missed.

@@ -105,3 +105,21 @@ test("non-GM cannot submit an effects settings write", async () => {
     game.user={isGM:false};
     await EditEffects.onSubmitDocumentForm.call({_update(){assert.fail("draft write should not run")}});
 });
+
+test("optional descriptions leave old statuses and status rules unchanged", () => {
+    const row = { id: "mark", name: "Mark", changes: [{ key: "flags.midi-qol.advantage.attack.all", type: "custom", value: "1" }] };
+    assert.deepEqual(activeStatus({ ...row, description: "  \n " }), activeStatus(row));
+    assert.deepEqual(activeStatus({ ...row, description: "Text" }).changes, row.changes);
+    assert.ok(!("description" in prepareStatus(row)));
+});
+
+test("descriptions persist as plain text with safe line breaks in the native HTML field", () => {
+    const text = "Скорост < 10 & сила > 3.\n</textarea><b>Text</b>";
+    const row = { id: "mark", name: "Mark", description: "  " + text.replace("\n", "\r\n") + "  " };
+    const saved = prepareStatus(row);
+    assert.equal(saved.description, text);
+    assert.equal(activeStatus(saved).description,
+        "<p>Скорост &lt; 10 &amp; сила &gt; 3.<br>&lt;/textarea&gt;&lt;b&gt;Text&lt;/b&gt;</p>");
+    assert.equal(saved.description, text);
+    assert.deepEqual(prepareStatus(saved), saved);
+});

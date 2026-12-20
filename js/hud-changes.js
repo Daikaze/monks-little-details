@@ -193,11 +193,38 @@ export class HUDChanges {
         return missing.length;
     }
 
+    static previousTips = new WeakMap();
+
+    static applyDescriptions(panel) {
+        const descriptions = new Map();
+        if (MonksLittleDetails._addedStatuses.size) {
+            for (const row of MonksLittleDetails.customStatuses()) {
+                if (row.description && MonksLittleDetails.statusAvailable(row.id))
+                    descriptions.set(row.id, row.name + " — " + row.description);
+            }
+        }
+        // Keep the grid label short. The Foundry text tooltip never renders user HTML.
+        for (const el of panel.querySelectorAll("[data-status-id], [data-condition]")) {
+            const text = descriptions.get(el.dataset.statusId || el.dataset.condition);
+            if (text) {
+                if (!this.previousTips.has(el)) this.previousTips.set(el, el.getAttribute("data-tooltip-text"));
+                el.dataset.tooltipText = text;
+            } else if (this.previousTips.has(el)) {
+                const previous = this.previousTips.get(el);
+                if (previous == null) delete el.dataset.tooltipText;
+                else el.dataset.tooltipText = previous;
+                this.previousTips.delete(el);
+            }
+        }
+    }
+
     static async alterHUD(html, missing) {
         const panel = $('.status-effects', html).first();
         if (!panel.length) return;
         const added = game.system.id === "dnd5e" && HUDChanges.fillMissingControls(this, panel.get(0), missing);
-        if (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud")) {
+        const alter = MonksLittleDetails.canDo("alter-hud") && setting("alter-hud");
+        if (!alter && game.system.id === "dnd5e") HUDChanges.applyDescriptions(panel.get(0));
+        if (alter) {
             $(html).closest('#token-hud').add($('#token-hud')).addClass('monks-little-details').toggleClass('highlight-image', setting('alter-hud-colour'));
             for (let img of panel.children('img').add(panel.find('.effect-control > img'))) {
                 if ($(img).parent().hasClass('effect-container') || $(img).next().hasClass('effect-name')) continue;
@@ -239,6 +266,7 @@ export class HUDChanges {
             }
 
             if (game.system.id === "dnd5e") {
+                HUDChanges.applyDescriptions(panel.get(0));
                 if (added && setting("sort-statuses") !== "none") {
                     const controls = panel.children(".effect-container, .effect-control").get();
                     const label = el => el.querySelector(".effect-name")?.textContent || el.textContent;

@@ -33,6 +33,10 @@ Also added changes to the chat sidebar so that it doesn't have a transparent bac
 
 This fork starts with the 15 standard D&D conditions on the token HUD. The GM can open **Configure Settings → Monk's Little Details → Edit Effects** and expand **Show more statuses on the token HUD** to include individual entries such as Dead or Concentrating. Turn off **Only standard conditions and chosen statuses** in module settings to see the full system list. Filtering the HUD leaves actor effects and system definitions in place.
 
+**Optional descriptions**
+
+Use **Description** in **Add Status** or **Edit Effects** to write a few lines of plain text. Players with access to the status may see this text, so keep private GM notes elsewhere. Hover over the status in the D&D token HUD to read the description. New Active Effects receive a copy when applied. To update an existing copy, remove and reapply the status. Clear the field and save to remove the description from future applications. Configure mechanical changes separately.
+
 **Create a status**
 
 1. Select **Add Status**, enter a name and choose an icon. Leave the ID blank to generate a unique ID, including when a hidden system status has the same name. Two statuses can use the same icon.

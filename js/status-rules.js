@@ -66,6 +66,9 @@ export function prepareStatus(row) {
     const img = String(row.img ?? "").trim() || FALLBACK_ICON;
     const changes = Array.from(row.changes ?? [], prepareRule);
     const result = { ...row, name, img, changes };
+    const description = String(row.description ?? "").replace(/\r\n?/g, "\n").trim();
+    if (description) result.description = description;
+    else delete result.description;
     const units = row.duration?.units ?? "unlimited";
     if (units === "unlimited") delete result.duration;
     else {
@@ -81,6 +84,12 @@ export function prepareStatus(row) {
 // Do not modify the stored template, an existing effect, or a flag on the base actor.
 export function activeStatus(row) {
     const prepared = prepareStatus(row);
+    // Store plain text in settings. Only the native ActiveEffect field expects HTML.
+    if (prepared.description) {
+        const text = prepared.description.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;").replaceAll("\n", "<br>");
+        prepared.description = "<p>" + text + "</p>";
+    }
     // Keep the marker in a namespaced flag so a cloned registry remains identifiable.
     const flags = { ...prepared.flags, "monks-little-details": {
         ...prepared.flags?.["monks-little-details"], statusId: prepared.id

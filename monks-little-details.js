@@ -122,12 +122,11 @@ export class MonksLittleDetails {
         return this._hudRefresh;
     }
 
-    static registerStatus(row) {
+    static registerStatus(effect) {
         const registry = CONFIG.statusEffects;
-        const id = row.id;
+        const id = effect.id;
         const current = this.statusConfig(id);
         if (!registry) return false;
-        const effect = activeStatus(row);
         if (current && !this.ownsStatus(id, current)) {
             if (!this.matchesStatus(effect, current)) return false;
         } else if (Array.isArray(registry)) {
@@ -147,7 +146,7 @@ export class MonksLittleDetails {
         const registered = new Set();
         for (const row of wanted) {
             try {
-                if (this.registerStatus(row)) registered.add(row.id);
+                if (this.registerStatus(activeStatus(row))) registered.add(row.id);
             } catch (error) {
                 console.warn("monks-little-details | Invalid custom status", row.id, error);
             }

@@ -36,6 +36,11 @@
                         <label>Name <input type="text" name="effects.{{i}}.name" value="{{effect.name}}"></label>
                         <label>Icon <file-picker type="image" name="effects.{{i}}.img" value="{{effect.img}}"></file-picker></label>
                     </div>
+                    <label class="mld-description-label">
+                        <span>Description <small>(optional)</small></span>
+                        <textarea class="mld-description" name="effects.{{i}}.description" rows="3"
+                                  placeholder="Shown on the effect and when hovering over the status."></textarea>
+                    </label>
                     <div class="mld-line mld-time">
                         <label>Duration <select name="effects.{{i}}.unit">{{selectOptions @root.units selected=effect.unit}}</select></label>
                         <label>Amount <input type="number" step="1" name="effects.{{i}}.amount" value="{{effect.amount}}"></label>

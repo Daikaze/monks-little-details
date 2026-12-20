@@ -90,6 +90,19 @@ export class MonksLittleDetails {
             || entry.flags?.["monks-little-details"]?.statusId === id);
     }
 
+    static matchesStatus(row, entry = this.statusConfig(row.id)) {
+        // Some registries rebuild entries without module flags. An equivalent
+        // definition can be displayed read-only without claiming ownership of it.
+        if (!entry || entry.name !== row.name || entry.img !== row.img) return false;
+        return JSON.stringify(entry.changes ?? []) === JSON.stringify(row.changes ?? [])
+            && JSON.stringify(entry.duration ?? null) === JSON.stringify(row.duration ?? null);
+    }
+
+    static statusAvailable(id) {
+        const definition = this._addedStatuses.get(id);
+        return !!definition && (this.ownsStatus(id) || this.matchesStatus(definition));
+    }
+
     static refreshStatusHUD() {
         if (!game.ready) return;
         this._hudPending = true;
@@ -113,9 +126,11 @@ export class MonksLittleDetails {
         const registry = CONFIG.statusEffects;
         const id = row.id;
         const current = this.statusConfig(id);
-        if (!registry || (current && !this.ownsStatus(id, current))) return false;
+        if (!registry) return false;
         const effect = activeStatus(row);
-        if (Array.isArray(registry)) {
+        if (current && !this.ownsStatus(id, current)) {
+            if (!this.matchesStatus(effect, current)) return false;
+        } else if (Array.isArray(registry)) {
             const index = registry.findIndex(item => item?.id === id);
             if (index >= 0) registry.splice(index, 1, effect);
             else registry.push(effect);
@@ -124,7 +139,7 @@ export class MonksLittleDetails {
         return true;
     }
 
-    static syncAdditionalEffects(effects = setting("additional-effects")) {
+    static syncAdditionalEffects(effects = setting("additional-effects"), { refresh = true } = {}) {
         const registry = CONFIG.statusEffects;
         if (!registry) return;
         const wanted = this.canDo("add-extra-statuses") && setting("add-extra-statuses")
@@ -148,13 +163,28 @@ export class MonksLittleDetails {
             }
             this._addedStatuses.delete(id);
         }
-        this.refreshStatusHUD();
+        // The onChange payload can arrive before get() reflects that change. Track
+        // the observed store separately so an in-flight render cannot roll it back.
+        this._statusSnapshot = this.statusSnapshot();
+        this._expectedStatusIds = wanted.map(row => row.id);
+        if (refresh) this.refreshStatusHUD();
         return registered;
     }
 
+    static statusSnapshot() {
+        return setting("add-extra-statuses") ? JSON.stringify(setting("additional-effects")) : null;
+    }
+
     static restoreStatusDefinitions() {
-        // Another module may have rebuilt the registry after ready. Restore only missing IDs.
-        if (!this._addedStatuses.size || !setting("add-extra-statuses")) return;
+        // A ready hook or a settings change may have run before the registry existed.
+        // On HUD open, reconcile with the same world data as Edit Effects. Never start a
+        // new render from inside a render, and never write settings from the HUD.
+        if (game.ready && (this.statusSnapshot() !== this._statusSnapshot ||
+            this._expectedStatusIds?.some(id => !this._addedStatuses.has(id)
+                && (!this.statusConfig(id) || this.ownsStatus(id))))) {
+            this.syncAdditionalEffects(setting("additional-effects"), { refresh: false });
+        }
+        if (!setting("add-extra-statuses")) return;
         for (const [id, effect] of this._addedStatuses) {
             if (this.statusConfig(id)) continue;
             try { this.registerStatus(effect); }

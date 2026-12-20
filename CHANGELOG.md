@@ -1,3 +1,10 @@
+# Version 14.07 — Restore saved choices when opening the token HUD
+
+- Check the saved world settings when the token HUD opens, including when the in-memory list is empty or the registration event was missed.
+- Recover missing checked D&D statuses and custom buttons after a late palette rebuild. Keep native controls and respect actor type and ownership restrictions.
+- Preserve matching definitions that have lost their module flag. Leave conflicting third-party definitions untouched.
+- Keep the existing status IDs, icons, effect changes and durations. No world data migration is required.
+
 # Version 14.06 — Custom statuses on the token HUD
 
 - Restore missing custom choices by ID when the HUD list is stale, icons are shared or the registry was rebuilt. Preserve system and third-party definitions.

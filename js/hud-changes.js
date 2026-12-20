@@ -4,8 +4,12 @@ import { MonksLittleDetails, i18n, setting, patchFunc } from "../monks-little-de
 export class HUDChanges {
     static init() {
         const alter = setting("alter-hud");
-        if (alter) {
-            Hooks.on("renderTokenHUD", (app, html) => HUDChanges.alterHUD.call(app, html));
+        if (alter || game.system.id === "dnd5e") {
+            Hooks.on("renderTokenHUD", (app, html) => HUDChanges.renderPanel(app, html));
+            Hooks.on("closeTokenHUD", app => {
+                HUDChanges.panels.get(app)?.cleanup();
+                HUDChanges.panels.delete(app);
+            });
         }
 
         // Restrict only the choices offered by the HUD. Other modules and automation still
@@ -13,17 +17,22 @@ export class HUDChanges {
         patchFunc("foundry.applications.hud.TokenHUD.prototype._getStatusEffectChoices", function (wrapped, ...args) {
             if (game.system.id === "dnd5e") MonksLittleDetails.restoreStatusDefinitions();
             const statuses = wrapped(...args);
-            return HUDChanges.statusChoices(statuses, alter, this.object);
+            return HUDChanges.statusChoices(statuses, alter, HUDChanges.tokenFor(this));
         });
+    }
+
+    static tokenFor(app) {
+        const token = app.object;
+        return token?.actor ? token : { actor: app.actor ?? token?.document?.actor };
     }
 
     static statusChoices(statuses, alter = true, token) {
         if (!statuses) return statuses;
         const filter = game.system.id === "dnd5e" && setting("basic-conditions");
         const sort = alter && setting("sort-statuses") !== "none";
-        const selected = filter ? new Set(setting("hud-extras") || []) : null;
+        const selected = game.system.id === "dnd5e" ? new Set(setting("hud-extras") || []) : new Set();
         const owned = game.system.id === "dnd5e" ? MonksLittleDetails._addedStatuses : new Map();
-        if (!filter && !sort && !owned.size) return statuses;
+        if (!filter && !sort && !owned.size && !selected.size) return statuses;
         const entries = [];
         const represented = new Set();
         const keys = new Set();
@@ -31,8 +40,12 @@ export class HUDChanges {
             if (!status || typeof status !== "object") continue;
             const id = status.id || key;
             if (filter && !basicOrSelected(id, selected, owned)) continue;
+            if (selected.has(id) || owned.has(id)) {
+                const visibility = MonksLittleDetails.statusConfig(id)?.hud;
+                if (visibility === false || (visibility?.actorTypes && !visibility.actorTypes.includes(token?.actor?.type))) continue;
+            }
             if (owned.has(id)) {
-                if (!MonksLittleDetails.ownsStatus(id)) {
+                if (!MonksLittleDetails.statusAvailable(id)) {
                     if (filter && !selected.has(id)) continue;
                 } else {
                     if (represented.has(id)) continue;
@@ -49,10 +62,17 @@ export class HUDChanges {
         }
         // The native list may be cached, or indexed by image. A custom status is identified
         // by its ID even if several statuses use the same icon. Preserve native state when present.
-        for (const [id, effect] of owned) {
-            if (represented.has(id) || !MonksLittleDetails.ownsStatus(id)) continue;
+        // Also include explicitly checked system entries when the native list is stale.
+        // Never bypass an actor type restriction or a hidden system definition.
+        for (const id of new Set([...owned.keys(), ...selected])) {
+            if (represented.has(id)) continue;
             const config = MonksLittleDetails.statusConfig(id);
-            if (config.hud === false || (config.hud?.actorTypes && !config.hud.actorTypes.includes(token?.actor?.type))) continue;
+            if (!config || config.hud === false || (config.hud?.actorTypes && !config.hud.actorTypes.includes(token?.actor?.type))) continue;
+            const custom = MonksLittleDetails.statusAvailable(id);
+            if (!custom && !selected.has(id)) continue;
+            const effect = custom ? owned.get(id) : config;
+            const src = effect.img || effect.icon;
+            if (!src) continue;
             const actor = token?.actor;
             const applied = actor?.effects?.find?.(entry => !entry.disabled && entry.statuses?.has(id));
             const isActive = !!(actor?.statuses?.has(id) ?? applied);
@@ -61,7 +81,7 @@ export class HUDChanges {
             while (keys.has(key)) key = "mld-" + key;
             keys.add(key);
             entries.push([key, {
-                id, _id: applied?.id ?? config._id, title: effect.name, src: effect.img,
+                id, _id: applied?.id ?? config._id, title: i18n(effect.name || effect.label || id), src,
                 order: config.order ?? Infinity, isActive, isOverlay,
                 cssClass: [isActive && "active", isOverlay && "overlay"].filter(Boolean).join(" ")
             }]);
@@ -86,23 +106,64 @@ export class HUDChanges {
             game.settings.settings.get("monks-little-details.sort-statuses").default = 'columns';
     }
 
-    // A replacement HUD can discard the wrapped choices, for example when it caches
-    // them before ready. Fill only missing module-owned controls, never system effects.
-    static fillMissingControls(app, panel) {
-        // Some HUDs reuse a panel for a different token or a newly saved status list.
-        for (const old of panel.querySelectorAll('img[data-mld-fallback="true"]')) {
-            (old.closest(".effect-container") ?? old).remove();
+    // A replacement HUD can build its palette after renderTokenHUD. Check again
+    // after other render handlers and when opening the palette, without polling.
+    static panels = new WeakMap();
+
+    static renderPanel(app, html) {
+        const root = html?.jquery ? html[0] : html;
+        if (!root || game.system.id !== "dnd5e") return HUDChanges.alterHUD.call(app, html);
+        const previous = HUDChanges.panels.get(app);
+        previous?.cleanup();
+        const win = root.ownerDocument?.defaultView;
+        let frame;
+        const check = () => {
+            if (!win?.requestAnimationFrame || frame != null) return;
+            frame = win.requestAnimationFrame(() => {
+                frame = null;
+                if (!root.isConnected || app.rendered === false) return;
+                const panel = root.querySelector(".status-effects");
+                if (!panel) return;
+                const missing = HUDChanges.missingChoices(app, panel);
+                if (missing.length) HUDChanges.alterHUD.call(app, root, missing);
+            });
+        };
+        const open = event => {
+            if (!event.target.closest?.(".status-effects")) check();
+        };
+        root.addEventListener("click", open, true);
+        HUDChanges.panels.set(app, { cleanup() {
+            root.removeEventListener("click", open, true);
+            if (frame != null) win.cancelAnimationFrame(frame);
+        } });
+        check();
+        return HUDChanges.alterHUD.call(app, root);
+    }
+
+    static missingChoices(app, panel) {
+        const token = HUDChanges.tokenFor(app);
+        if (!token.actor?.isOwner) return [];
+        MonksLittleDetails.restoreStatusDefinitions();
+        const present = new Set();
+        for (const el of panel.querySelectorAll("[data-status-id], [data-condition]")) {
+            if (el.hidden || el.style.display === "none" || el.closest(".effect-container[hidden]")) continue;
+            present.add(el.dataset.statusId || el.dataset.condition);
+        }
+        return Object.values(HUDChanges.statusChoices({}, true, token)).filter(choice => !present.has(choice.id));
+    }
+
+    static fillMissingControls(app, panel, missing) {
+        // A full render may reuse the same panel for a different token.
+        if (!missing) {
+            for (const old of panel.querySelectorAll('img[data-mld-fallback="true"]')) {
+                (old.closest(".effect-container") ?? old).remove();
+            }
+            missing = HUDChanges.missingChoices(app, panel);
         }
         const token = app.object;
-        const actor = token?.actor;
-        if (!actor?.isOwner || !MonksLittleDetails._addedStatuses.size || !setting("add-extra-statuses")) return;
-        MonksLittleDetails.restoreStatusDefinitions();
-        const present = new Set(Array.from(panel.querySelectorAll("[data-status-id], [data-condition]"),
-            el => el.dataset.statusId || el.dataset.condition));
-        const needed = HUDChanges.statusChoices({}, true, token);
-        for (const choice of Object.values(needed)) {
-            if (present.has(choice.id)) continue;
-            const img = document.createElement("img");
+        const actor = HUDChanges.tokenFor(app).actor;
+        for (const choice of missing) {
+            const img = panel.ownerDocument.createElement("img");
             img.className = "effect-control " + choice.cssClass;
             img.src = choice.src;
             img.alt = choice.title;
@@ -113,7 +174,9 @@ export class HUDChanges {
                 event.preventDefault();
                 event.stopPropagation();
                 if (img.dataset.busy || !actor.isOwner || app.object !== token
-                    || !MonksLittleDetails.ownsStatus(choice.id)) return;
+                    || HUDChanges.tokenFor(app).actor !== actor) return;
+                MonksLittleDetails.restoreStatusDefinitions();
+                if (!Object.values(HUDChanges.statusChoices({}, false, { actor })).some(row => row.id === choice.id)) return;
                 img.dataset.busy = "true";
                 try {
                     await actor.toggleStatusEffect(choice.id, { overlay: event.type === "contextmenu" });
@@ -126,16 +189,16 @@ export class HUDChanges {
             img.addEventListener("click", toggle);
             img.addEventListener("contextmenu", toggle);
             panel.append(img);
-            present.add(choice.id);
         }
+        return missing.length;
     }
 
-    static async alterHUD(html) {
+    static async alterHUD(html, missing) {
+        const panel = $('.status-effects', html).first();
+        if (!panel.length) return;
+        const added = game.system.id === "dnd5e" && HUDChanges.fillMissingControls(this, panel.get(0), missing);
         if (MonksLittleDetails.canDo("alter-hud") && setting("alter-hud")) {
             $(html).closest('#token-hud').add($('#token-hud')).addClass('monks-little-details').toggleClass('highlight-image', setting('alter-hud-colour'));
-            const panel = $('.col.right .status-effects', html);
-            if (!panel.length) return;
-            if (game.system.id === "dnd5e") HUDChanges.fillMissingControls(this, panel.get(0));
             for (let img of panel.children('img').add(panel.find('.effect-control > img'))) {
                 if ($(img).parent().hasClass('effect-container') || $(img).next().hasClass('effect-name')) continue;
                 let src = $(img).attr('src');
@@ -176,6 +239,12 @@ export class HUDChanges {
             }
 
             if (game.system.id === "dnd5e") {
+                if (added && setting("sort-statuses") !== "none") {
+                    const controls = panel.children(".effect-container, .effect-control").get();
+                    const label = el => el.querySelector(".effect-name")?.textContent || el.textContent;
+                    controls.sort((a, b) => label(a).localeCompare(label(b), game.i18n.lang));
+                    panel.get(0).append(...controls);
+                }
                 const count = panel.children().not(".clear-all, [hidden]").length;
                 const size = HUDChanges.gridSize(count, window.innerWidth || 1024, showClear);
                 const el = panel.get(0);
@@ -198,14 +267,14 @@ export class HUDChanges {
     static async clearAll(e) {
         e.preventDefault();
         e.stopPropagation();
-        const actor = this.object?.actor;
+        const actor = HUDChanges.tokenFor(this).actor;
         if (!actor || !actor.isOwner || this._mldClearing) return;
         this._mldClearing = true;
         const skipped = [];
         try {
             let statuses = this._getStatusEffectChoices();
-            if (game.system.id === "dnd5e" && MonksLittleDetails._addedStatuses.size && game.settings) {
-                statuses = HUDChanges.statusChoices(statuses, false, this.object);
+            if (game.system.id === "dnd5e" && game.settings && (MonksLittleDetails._addedStatuses.size || setting("hud-extras")?.length)) {
+                statuses = HUDChanges.statusChoices(statuses, false, { actor });
             }
             for (const status of Object.values(statuses)) {
                 if (!status.isActive || !status.id) continue;

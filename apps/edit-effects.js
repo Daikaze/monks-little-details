@@ -10,7 +10,7 @@ const MODULE = "monks-little-details";
 function optionalStatuses() {
     return Object.entries(CONFIG.statusEffects ?? {}).flatMap(([key, status]) => {
         const id = status?.id ?? key;
-        if (!status || status.hud === false || BASIC_CONDITIONS.has(id) || M.ownsStatus(id, status)) return [];
+        if (!status || status.hud === false || BASIC_CONDITIONS.has(id) || M.ownsStatus(id, status) || M.statusAvailable(id)) return [];
         const name = i18n(status.name || status.label || id);
         return [{ id, name, img: status.img || status.icon || FALLBACK_ICON }];
     }).sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
@@ -72,7 +72,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
                 amount: row.duration?.value ?? 1,
                 changes: (row.changes || []).map(rule => ({ ...rule, type: changeType(rule) })),
                 pending: this.pendingRules.get(row.id)?.key,
-                conflict: !!M.statusConfig(row.id) && !M.ownsStatus(row.id)
+                conflict: !!M.statusConfig(row.id) && !M.statusAvailable(row.id)
             }))
         });
     }
@@ -187,7 +187,7 @@ export class EditEffects extends HandlebarsApplicationMixin(ApplicationV2) {
             }
             M.syncAdditionalEffects(saved);
             await M.refreshStatusHUD();
-            const unavailable = saved.filter(row => !M.ownsStatus(row.id)).map(row => row.id);
+            const unavailable = saved.filter(row => !M.statusAvailable(row.id)).map(row => row.id);
             if (!this.enabled && rows.length) ui.notifications.warn("Statuses saved. Enable custom statuses to show them on the HUD.");
             else if (unavailable.length) {
                 ui.notifications.warn("Saved, but these IDs are unavailable on the HUD: " + unavailable.join(", "));

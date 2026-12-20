@@ -41,6 +41,8 @@ This fork starts with the 15 standard D&D conditions on the token HUD. The GM ca
 4. Leave **Enable custom statuses** checked. Select **Save Changes** and click the new status on the token HUD. Saving also includes a key still in the new change field. Use **Add Change** first to customize the mode or value. Closing an edited form offers Save Changes, Discard or Keep Editing. Foundry creates the actor's Active Effect from the status definition. Clicking again uses the normal status toggle. To update an effect already on an actor, remove it and apply it again.
 5. To keep a purely visual status, leave the change list empty. Removing a status from the editor leaves existing actor effects untouched. Use the actor's Effects tab to manage those copies.
 
+Version 14.07 checks saved choices again when the token HUD opens. Existing custom statuses remain under **Edit Effects**. Keep **Enable custom statuses** checked. To verify the update, select Bleeding, Concentrating and Sleeping alongside one custom status. With the standard filter enabled and all three extras available to the actor, the HUD should show 19 entries.
+
 An effect created directly on an actor or item stays local to that document. To make a reusable HUD button for the world, define the status in **Edit Effects**. If the editor reports an unavailable ID, another module may already own it.
 
 **Crippled example** — Search for `walking speed` and select **Walking speed × 0.5**. Type `midi dis dex`, select `flags.midi-qol.disadvantage.save.dex`, click **Add Change** and set the duration to **3 rounds**. Save and apply the status. Verify the walking speed, the roll mode of a Dexterity saving throw, and restoration when the status is toggled off.
